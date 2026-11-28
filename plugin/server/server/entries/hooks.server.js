@@ -1,5 +1,5 @@
 import { c as SOLO_PLAYER } from "../chunks/enums2.js";
-import { n as remoteMayReach, t as lanAccess } from "../chunks/lan-access.js";
+import { a as sameOrigin, n as remoteMayReach, r as isHostRequest, t as lanAccess } from "../chunks/lan-access.js";
 import { r as isStoredTheme, t as THEME_COOKIE } from "../chunks/theme.js";
 import { randomUUID } from "node:crypto";
 // src/hooks.server.ts
@@ -11,10 +11,11 @@ var handle = async ({ event, resolve }) => {
 	const { request, url } = event;
 	if (!url.pathname.startsWith("/api/bridge/")) {
 		const host = request.headers.get("host");
-		const local = isLocal(host);
-		if (!local && !lanAccess.lan) return new Response("Forbidden", { status: 403 });
-		if (!sameSite(request, host)) return new Response("Forbidden", { status: 403 });
-		if (local) event.locals.browser = SOLO_PLAYER;
+		const isHost = isHostRequest(event.getClientAddress(), host);
+		event.locals.isHost = isHost;
+		if (!isHost && !lanAccess.lan) return new Response("Forbidden", { status: 403 });
+		if (!sameSite(request, host, isHost)) return new Response("Forbidden", { status: 403 });
+		if (isHost) event.locals.browser = SOLO_PLAYER;
 		else {
 			const campaign = lanAccess.campaign;
 			if (!campaign) return new Response(WAITING_PAGE, {
@@ -31,7 +32,10 @@ var handle = async ({ event, resolve }) => {
 			if (!remoteMayReach(url.pathname, campaign, request.method)) return new Response("Forbidden", { status: 403 });
 			event.locals.browser = remoteBrowserId(event.cookies);
 		}
-	} else event.locals.browser = SOLO_PLAYER;
+	} else {
+		event.locals.browser = SOLO_PLAYER;
+		event.locals.isHost = false;
+	}
 	const theme = event.cookies.get(THEME_COOKIE);
 	const attr = isStoredTheme(theme) ? `data-theme="${theme}"` : "";
 	return resolve(event, { transformPageChunk: ({ html }) => html.replace("%app.theme%", attr) });
@@ -53,28 +57,11 @@ function remoteBrowserId(cookies) {
 	});
 	return id;
 }
-var LOCAL_HOSTNAMES = /* @__PURE__ */ new Set([
-	"localhost",
-	"127.0.0.1",
-	"[::1]"
-]);
-function isLocal(host) {
-	if (!host) return false;
-	try {
-		return LOCAL_HOSTNAMES.has(new URL(`http://${host}`).hostname);
-	} catch {
-		return false;
-	}
-}
-/** A write whose Origin is another site is refused: the Origin host must equal the Host. */
-function sameSite(request, host) {
+/** A write whose Origin is another site is refused. */
+function sameSite(request, host, isHost) {
 	const origin = request.headers.get("origin");
 	if (request.method === "GET" || request.method === "HEAD" || !origin) return true;
-	try {
-		return new URL(origin).host === host;
-	} catch {
-		return false;
-	}
+	return sameOrigin(origin, host, isHost);
 }
 var init = async () => {
 	const { announceServer } = await import("../chunks/bridge2.js");

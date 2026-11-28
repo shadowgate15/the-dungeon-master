@@ -1,8 +1,7 @@
 import { H as ENTITY_TYPES, I as belief, J as classTable, L as entity, O as event, St as DUNGEON_MASTER_VERSION, W as handleKind, X as race, Y as equipment, _ as character, a as createRulesRepository, bt as DUNGEON_MASTER_LAN, f as userStateDir, ft as ne, g as campaign, it as eq, lt as isNull, mt as sql, pt as or, q as background, rt as and, st as inArray, tt as asc, x as characterItem, xt as DUNGEON_MASTER_PORT, y as characterDraft, yt as DUNGEON_MASTER_HOME, z as fact } from "./seed.js";
-import { $ as partyAudience, $t as characterHolders, A as ABILITY_NAMES, B as createHitDiceCall, Bt as currentArc, Ct as advanceClock, Dt as scenePlace, Et as present, F as TIERS, Ft as fieldNames, G as damageSequence, Gt as PLUGIN_NAME, H as openCall, Ht as resolveBeat, I as callInput, It as renderLinks, J as sequenceText, Jt as expectVersion, K as rollAll, Kt as ToolError, L as callResultEvent, Lt as resolveLinks, Mt as hpState, N as DC_BY_TIER, Nt as lintWorld, O as createDmChannels, Ot as believedName, P as PASS, Pt as createWorld, Q as nextEventId, Qt as parseClock, R as cancelPendingCall, Rt as CurrentArcError, Tt as floorsWaited, U as saveKey, Ut as retireArc, V as createPendingCall, Vt as pastArcs, W as attackSequence, Wt as reviseArc, X as logActivity, Xt as writeTool, Y as currentStamp, Yt as readTool, Z as logEvent, Zt as formatClock, _ as closeSession, _t as setConcentration, at as orderText, b as sessionsView, bt as deathSaveCall, c as CampaignNotFoundError, ct as startCombat, dt as combatant, en as characterRefs, et as setAwaitingNarration, f as SeedLockedError, ft as incapacitates, g as addConversationLine, gt as concentrate, h as refuseLockedSeed, ht as setConditions, i as sessions, it as nextTurn, k as playSheets, kt as loadWizardRules, l as NotACampaignFolderError, lt as applyDamage, m as creationStage, mt as saveBonus, n as library, nt as combatState, ot as refuseDuringCombat, pt as mustAct, q as saveSequence, qt as creationTool, r as live, rt as endCombat, st as spendTurnResource, tn as SESSION_LIVE_MESSAGE, tt as addCombatants, ut as applyHealing, v as history, vt as equippable, w as returnStrandedDrafts, wt as currentMinute, xt as ClockBackwardsError, y as indexNarration, yt as isBodyArmor, z as createCalls, zt as createArc } from "./campaign.js";
-import { n as joinUrls } from "./lan.js";
+import { $ as partyAudience, $t as characterHolders, A as ABILITY_NAMES, B as createHitDiceCall, Bt as currentArc, Ct as advanceClock, Dt as scenePlace, Et as present, F as TIERS, Ft as fieldNames, G as damageSequence, Gt as PLUGIN_NAME, H as openCall, Ht as resolveBeat, I as callInput, It as renderLinks, J as sequenceText, Jt as expectVersion, K as rollAll, Kt as ToolError, L as callResultEvent, Lt as resolveLinks, Mt as hpState, N as DC_BY_TIER, Nt as lintWorld, O as createDmChannels, Ot as believedName, P as PASS, Pt as createWorld, Q as nextEventId, Qt as parseClock, R as cancelPendingCall, Rt as CurrentArcError, Tt as floorsWaited, U as saveKey, Ut as retireArc, V as createPendingCall, Vt as pastArcs, W as attackSequence, Wt as reviseArc, X as logActivity, Xt as writeTool, Y as currentStamp, Yt as readTool, Z as logEvent, Zt as formatClock, _ as closeSession, _t as setConcentration, at as orderText, b as sessionsView, bt as deathSaveCall, c as CampaignNotFoundError, ct as startCombat, dt as combatant, en as characterRefs, et as setAwaitingNarration, f as SeedLockedError, ft as incapacitates, g as addConversationLine, gt as concentrate, h as refuseLockedSeed, ht as setConditions, i as sessions, it as nextTurn, k as playSheets, kt as loadWizardRules, l as NotACampaignFolderError, lt as applyDamage, m as creationStage, mt as saveBonus, n as library, nn as SESSION_LIVE_MESSAGE, nt as combatState, ot as refuseDuringCombat, pt as mustAct, q as saveSequence, qt as creationTool, r as live, rt as endCombat, st as spendTurnResource, tn as playerLabels, tt as addCombatants, ut as applyHealing, v as history, vt as equippable, w as returnStrandedDrafts, wt as currentMinute, xt as ClockBackwardsError, y as indexNarration, yt as isBodyArmor, z as createCalls, zt as createArc } from "./campaign.js";
+import { i as joinUrls, t as lanAccess } from "./lan-access.js";
 import { _ as prettifyError, a as discriminatedUnion, c as literal, d as record, f as strictObject, g as toJSONSchema, h as unknown, i as boolean, l as number, m as union, o as int, p as string, r as array, t as _enum, u as object } from "./schemas.js";
-import { t as lanAccess } from "./lan-access.js";
 import { n as CampaignSeedError, o as parseCampaignSeed, r as campaignSeedCard, t as CAMPAIGN_SEED_FIELDS } from "./seed2.js";
 import { M as rollTotals, T as arrangementProblem, b as lengthIssue, d as reconcile, l as changedDraftFields, u as emptyDraft } from "./summary.js";
 import { s as ABILITY_KEYS } from "./schema.js";
@@ -2189,7 +2188,7 @@ var narrationTools = [writeTool({
 			after: callId ? () => {
 				const settled = createCalls(ctx.db, () => ctx.now).settleUnclaimed(ctx.dice, true);
 				return settled ? {
-					call_result: callResultEvent(settled).content,
+					call_result: callResultEvent(settled, playerLabels(ctx.db)).content,
 					next: "The Call was rolled by code: narrate what follows"
 				} : {};
 			} : void 0,
@@ -3105,20 +3104,29 @@ function createPlay({ library, channels, publish, dice = (id) => campaignDice.fo
 	* Tells the DM which Characters a Claims change left with whom: one `claims` event that, like a
 	* spotlight request, doesn't await Narration. Silent while no DM is at the table.
 	*/
-	function claimsChanged(campaignId, characterId) {
+	function claimsChanged(campaignId, characterId, say = (name, holder) => holder ? `${name} is now played by ${library.labels(campaignId)(holder)}` : `${name} is unclaimed`) {
 		publish({
 			type: "claims",
 			campaign: campaignId
 		});
 		const folder = folderOf(campaignId);
 		if (!channels.listening(folder)) return;
-		const now = library.party(campaignId).claimOf(characterId);
+		const now = library.party(campaignId).holderOf(characterId);
 		if (!now) return;
-		const { name, holder } = now;
 		channels.send(folder, {
-			content: holder ? `${name} is now played by ${library.labels(campaignId)(holder)}` : `${name} is unclaimed`,
+			content: say(now.name, now.holder),
 			meta: { kind: "claims" }
 		});
+	}
+	/**
+	* A browser lost a Character (Let go, Release or Depart): its open Declarations are withdrawn
+	* and the Floor re-checked, and if that left its Call part as the last one outstanding, code
+	* rolls it.
+	*/
+	function lose(campaignId, characterId) {
+		settle(campaignId, library.floor(campaignId).lose(characterId));
+		const result = library.calls(campaignId).settleUnclaimed(dice(campaignId));
+		if (result) answered(campaignId, result);
 	}
 	function answered(campaignId, result) {
 		if (result) channels.send(folderOf(campaignId), callResultEvent(result, library.labels(campaignId)));
@@ -3180,25 +3188,25 @@ function createPlay({ library, channels, publish, dice = (id) => campaignDice.fo
 			const request = library.record(campaignId).spotlight(character, library.labels(campaignId)(player));
 			channels.send(folder, request);
 		},
-		/** The Scene as the Player's rail shows it. */
-		scene(campaignId, _viewer) {
+		/** The Scene as the Player's rail shows it: the same for every browser. */
+		scene(campaignId) {
 			return library.record(campaignId).scene();
 		},
-		/** The Journal as `viewer`'s Player sees it. */
-		journal(campaignId, viewer) {
-			return library.record(campaignId).journal(viewer);
+		/** The Journal as `browser` sees it. */
+		journal(campaignId, browser) {
+			return library.record(campaignId).journal(browser);
 		},
-		/** The read-only Session history as `viewer`'s Player sees it. */
-		sessionHistory(campaignId, viewer) {
-			return library.record(campaignId).sessionHistory(viewer);
+		/** The read-only Session history as `browser` sees it. */
+		sessionHistory(campaignId, browser) {
+			return library.record(campaignId).sessionHistory(browser);
 		},
-		/** The Party's play sheets as `viewer`'s Player sees them. */
-		sheets(campaignId, viewer) {
-			return playSheets(library.party(campaignId), viewer);
+		/** The Party's play sheets as `browser` sees them. */
+		sheets(campaignId, browser) {
+			return playSheets(library.party(campaignId), browser);
 		},
-		/** Every Party Character with its Claim as `viewer`'s browser sees it (never by whom). */
-		claims(campaignId, viewer) {
-			return library.party(campaignId).claims(viewer);
+		/** Every Party Character with its Claim as `browser` sees it (never by whom). */
+		claims(campaignId, browser) {
+			return library.party(campaignId).claims(browser);
 		},
 		/** The browser Claims a Character nobody holds; refused for a taken one, the Host's browser included. */
 		claim(campaignId, character, browser) {
@@ -3209,22 +3217,36 @@ function createPlay({ library, channels, publish, dice = (id) => campaignDice.fo
 		release(campaignId, character, browser) {
 			library.party(campaignId).release(character, browser);
 			claimsChanged(campaignId, character);
+			lose(campaignId, character);
 		},
 		/** The browser gives up a Claim it holds. */
 		letGo(campaignId, character, browser) {
 			library.party(campaignId).letGo(character, browser);
 			claimsChanged(campaignId, character);
-			settle(campaignId, library.floor(campaignId).lose(character));
-			const result = library.calls(campaignId).settleUnclaimed(dice(campaignId));
-			if (result) answered(campaignId, result);
+			lose(campaignId, character);
 		},
-		/** The DM-pane conversation as `viewer`'s Player sees it. */
-		conversation(campaignId, _viewer) {
+		/**
+		* The browser's Character departs: the status is set at once, the Claim dropped, its
+		* Declarations withdrawn from the open Floor, and the DM told. Needs a live Session.
+		*/
+		depart(campaignId, character, browser) {
+			atTable(campaignId);
+			library.party(campaignId).depart(character, browser);
+			claimsChanged(campaignId, character, (name) => `${name} departed the Party and is no longer played.`);
+			lose(campaignId, character);
+		},
+		/** A departed Character comes back and the browser Claims it, with or without a Session. */
+		rejoin(campaignId, character, browser) {
+			library.party(campaignId).rejoin(character, browser);
+			claimsChanged(campaignId, character, (name) => `${name} rejoined the Party.`);
+		},
+		/** The DM-pane conversation: the same for every browser. */
+		conversation(campaignId) {
 			return library.conversation(campaignId).list();
 		},
-		/** The open Floor with `viewer`'s returned drafts, to read: it works with the DM away. */
-		openFloor(campaignId, viewer) {
-			return library.floor(campaignId).current(viewer);
+		/** The open Floor with `browser`'s returned drafts, to read: it works with the DM away. */
+		openFloor(campaignId, browser) {
+			return library.floor(campaignId).current(browser);
 		},
 		/**
 		* The Player writes in the DM pane: the message is kept for the pane and reaches the DM as one
@@ -3340,8 +3362,8 @@ function createPlay({ library, channels, publish, dice = (id) => campaignDice.fo
 			return library.record(campaignId).coreBlock();
 		},
 		/** The Player's timeline and whether the DM is working on a turn. */
-		timeline(campaignId, viewer) {
-			return library.record(campaignId).timeline(viewer);
+		timeline(campaignId, browser) {
+			return library.record(campaignId).timeline(browser);
 		}
 	};
 }
@@ -3402,7 +3424,9 @@ var SESSION_LIVE = {
 * - `GET  events?campaign=<folder>`: the Campaign's channel events as SSE; holding it open
 *   attaches the bridge's session (`x-dm-session`). A second session is refused (409).
 * - `POST register` with `{folder}`: registers a Campaign folder (the launcher), answering
-*   `{id, name, attached}`.
+*   `{id, name, attached}`, and records it as the LAN Campaign.
+* - `GET  status`: the names of every Campaign with a DM attached, as `{attached}`, so the
+*   launcher can refuse a restart that would cut one off.
 * - `POST stop-check` with `{campaign, again}`: whether the Stop hook refuses to end the DM's turn,
 *   as `{block, reason}`.
 * - `GET  core-block?campaign=<folder>`: the DM's core block, as `{text}`, after compaction.
@@ -3411,12 +3435,16 @@ var SESSION_LIVE = {
 * - `POST permission_request` with `{campaign, request_id, tool_name, description, input_preview}`:
 *   the session's permission prompt, shown to the Player; the verdict comes back on `events`.
 */
-function createBridgeApi({ library, host, channels, sessions, permissions, play, token }) {
+function createBridgeApi({ library, host, channels, sessions, permissions, play, token, onLanCampaign }) {
 	return async function handle(request) {
 		if (!authorized(request, token)) return json({ error: "bad token" }, 401);
 		const url = new URL(request.url);
 		const route = url.pathname.slice(12);
 		if (route === "tools" && request.method === "GET") return json({ tools: host.list() });
+		if (route === "status" && request.method === "GET") {
+			const names = new Map(library.list().map((c) => [c.id, c.name]));
+			return json({ attached: sessions.list().map((id) => names.get(id) ?? id) });
+		}
 		if (route === "call" && request.method === "POST") {
 			const { campaign, name, arguments: args } = await request.json();
 			if (!campaign || !name) return json({ error: "campaign and name are required" }, 400);
@@ -3481,6 +3509,7 @@ function createBridgeApi({ library, host, channels, sessions, permissions, play,
 			try {
 				const { id, name } = library.register(folder);
 				lanAccess.set({ campaign: id });
+				onLanCampaign?.();
 				return json({
 					id,
 					name,
@@ -3582,7 +3611,8 @@ var bridgeApi = createBridgeApi({
 	sessions,
 	permissions,
 	play,
-	token
+	token,
+	onLanCampaign: () => announceServer()
 });
 /** The known localhost port, unless overridden for tests. */
 var port = Number(DUNGEON_MASTER_PORT || 4777);
@@ -3593,7 +3623,10 @@ lanAccess.set({ lan });
 function lanStatus() {
 	return {
 		lan,
-		joinUrls: lan ? joinUrls({ port }) : []
+		joinUrls: lan ? joinUrls({
+			port,
+			campaign: lanAccess.campaign
+		}) : []
 	};
 }
 /** Writes the runtime file (port, token, pid, version, mode, join URLs) so the bridge and launcher find this server. */
@@ -3604,7 +3637,7 @@ function announceServer() {
 		pid: process.pid,
 		version: DUNGEON_MASTER_VERSION || void 0,
 		mode: lan ? "lan" : "local",
-		joinUrls: lan ? joinUrls({ port }) : []
+		joinUrls: lanStatus().joinUrls
 	});
 }
 /**

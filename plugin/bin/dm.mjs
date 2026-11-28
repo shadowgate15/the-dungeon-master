@@ -191,10 +191,14 @@ async function register(runtime, folder) {
   }
   return await response.json();
 }
-function refuseRestartIfAttached(campaign) {
-  if (campaign.attached) {
+async function refuseRestartIfAttached(stale, folder) {
+  const response = await fetch(`http://127.0.0.1:${stale.port}/api/bridge/status`, {
+    headers: { authorization: `Bearer ${stale.token}` }
+  });
+  const attached = response.ok ? (await response.json()).attached : folder ? [await register(stale, folder)].filter((c) => c.attached).map((c) => c.name) : [];
+  if (attached.length > 0) {
     throw new LauncherError(
-      `${campaign.name} already has a DM session at the table. End the Session first.`
+      `${attached.join(", ")} already has a DM session at the table. End the Session first.`
     );
   }
 }
@@ -297,7 +301,7 @@ async function runLauncher(args, {
       return 0;
     }
     if (!fs2.existsSync(campaignDatabasePath(cwd))) {
-      const runtime2 = await ensureServer(ctx);
+      const runtime2 = await ensureServer(ctx, (stale) => refuseRestartIfAttached(stale));
       if (lan) {
         printJoinUrls(runtime2);
         process.stdout.write("dm: Players can join once a Session is live.\n");
@@ -307,17 +311,15 @@ async function runLauncher(args, {
       );
     }
     const pluginId = enabledPluginId();
-    const runtime = await ensureServer(
-      ctx,
-      async (stale) => refuseRestartIfAttached(await register(stale, cwd))
-    );
+    const runtime = await ensureServer(ctx, (stale) => refuseRestartIfAttached(stale, cwd));
     const campaign = await register(runtime, cwd);
     refuseIfAttached(campaign);
     process.stdout.write(
       `dm: ${campaign.name} is at ${uiUrl(runtime.port)}/campaigns/${campaign.id}
 `
     );
-    printJoinUrls(runtime);
+    const rewritten = readRuntimeFile(ctx.home);
+    printJoinUrls(rewritten?.pid === runtime.pid ? rewritten : runtime);
     return await runClaude(pluginId, cwd, args);
   } catch (e) {
     if (e instanceof LauncherError) return fail(e.message);

@@ -4,7 +4,7 @@ import { n as withCampaign } from "../../../../../../chunks/http.js";
 import { n as readJson } from "../../../../../../chunks/respond.js";
 // src/routes/api/campaigns/[id]/conversation/+server.ts
 /** The creation conversation, oldest first: `{ messages }`, or 404 `{ error }`. */
-var GET = ({ params, locals }) => withCampaign(() => json({ messages: play.conversation(params.id, locals.browser) }));
+var GET = ({ params }) => withCampaign(() => json({ messages: play.conversation(params.id) }));
 /** The Player writes to the DM: 201 with the message, 400 when empty, 409 while the DM is away. */
 var POST = async ({ params, request, locals }) => {
 	const body = await readJson(request);

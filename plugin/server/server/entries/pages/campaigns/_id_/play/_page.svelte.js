@@ -7,12 +7,12 @@ import { t as Badge } from "../../../../../chunks/Badge.js";
 import { t as Checkbox } from "../../../../../chunks/Checkbox.js";
 import { t as Field } from "../../../../../chunks/Field.js";
 import { t as Textarea } from "../../../../../chunks/Textarea.js";
-import { a as createFloorQuery, d as endSession, f as floorActions, g as knownBy, h as Journal, i as createClaimsQuery, l as createSheetsQuery, m as saveDetails, n as callActions, o as createJournalQuery, p as levelUp, r as claimActions, s as createSceneQuery, t as PlayRequestError, u as createTimelineQuery } from "../../../../../chunks/floor-client.js";
+import { _ as knownBy, a as createFloorQuery, d as endSession, f as floorActions, g as Journal, h as saveDetails, i as campaignQuery, l as createSheetsQuery, m as refusal, n as callActions, o as createJournalQuery, p as levelUp, r as campaignPath, s as createSceneQuery, t as PlayRequestError, u as createTimelineQuery } from "../../../../../chunks/floor-client.js";
 import { t as Alert } from "../../../../../chunks/Alert.js";
 import { t as Dialog } from "../../../../../chunks/Dialog.js";
-import "../../../../../chunks/follow.svelte.js";
-import { p as createQuery, s as permissionQueryKey } from "../../../../../chunks/messages.js";
 import { t as useQueryClient } from "../../../../../chunks/useQueryClient.js";
+import { n as claimsQueryKey, p as createQuery, s as permissionQueryKey } from "../../../../../chunks/messages.js";
+import "../../../../../chunks/follow.svelte.js";
 import { t as Link } from "../../../../../chunks/Link.js";
 // src/lib/play/CallCard.svelte
 function CallCard($$renderer, $$props) {
@@ -34,7 +34,7 @@ function CallCard($$renderer, $$props) {
 		const each_array = ensure_array_like(call.parts);
 		for (let $$index_3 = 0, $$length = each_array.length; $$index_3 < $$length; $$index_3++) {
 			let part = each_array[$$index_3];
-			$$renderer.push(`<div role="group"${attr("aria-label", part.character ?? part.player)} class="flex flex-wrap items-center gap-2">`);
+			$$renderer.push(`<div role="group"${attr("aria-label", part.character ?? (part.own ? "You" : "Another Player"))} class="flex flex-wrap items-center gap-2">`);
 			if (call.kind !== "question" && call.kind !== "hit_dice") {
 				$$renderer.push(`<!--[0--><span class="font-medium">${escape_html(part.character)}</span> <span>${escape_html(part.label)}</span> `);
 				if (part.mode !== "normal") $$renderer.push(`<!--[0--><span class="text-xs font-semibold text-accent uppercase">${escape_html(part.mode === "advantage" ? "Advantage" : "Disadvantage")}</span>`);
@@ -532,7 +532,7 @@ function FloorComposer($$renderer, $$props) {
 		* the DM back replaces the send controls; drafting stays open. A pure view; the console wires the
 		* callbacks to the server.
 		*/
-		let { acting, declarations, onsend, ondone, onedit, onwithdraw, awaiting = false, disabled = false, elsewhere = [], oncut = () => {}, returned = [], onreturned = () => {}, away = null, isHost = true, turn = null } = $$props;
+		let { acting, declarations, onsend, ondone, onedit, onwithdraw, awaiting = false, disabled = false, elsewhere = [], oncut = () => {}, returned = [], onreturned = () => {}, away = null, isHost = true, turn = null, waiting = false } = $$props;
 		/** The folder, quoted for a POSIX shell when it needs it. */
 		const quoted = (folder) => /^[\w@%+=:,./-]+$/.test(folder) ? folder : `'${folder.replaceAll("'", `'\\''`)}'`;
 		const relaunch = derived(() => away ? `cd ${quoted(away.folder)} && dm` : "");
@@ -623,27 +623,41 @@ function FloorComposer($$renderer, $$props) {
 			if (turn) $$renderer.push(`<!--[0--><p class="text-xs font-medium">${escape_html(turn)}'s turn</p>`);
 			else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--> `);
-			Textarea($$renderer, {
-				size: "sm",
-				rows: 2,
-				onkeydown,
-				disabled: blocked(),
-				"aria-label": prompt(),
-				placeholder: prompt(),
-				get value() {
-					return draft;
-				},
-				set value($$value) {
-					draft = $$value;
-					$$settled = false;
-				}
-			});
-			$$renderer.push(`<!----> `);
-			if (elsewhere.length) {
-				$$renderer.push(`<!--[0--><ul class="flex flex-wrap gap-2 text-xs" aria-label="Elsewhere"><!--[-->`);
+			if (waiting) {
+				$$renderer.push(`<!--[0--><ul class="flex flex-col gap-1 text-sm" aria-label="Waiting"><!--[-->`);
 				const each_array_1 = ensure_array_like(elsewhere);
 				for (let $$index_1 = 0, $$length = each_array_1.length; $$index_1 < $$length; $$index_1++) {
 					let c = each_array_1[$$index_1];
+					$$renderer.push(`<li class="flex items-center gap-2 text-muted"><span>${escape_html(c.name)} is ${escape_html(c.whereabouts ? `in ${c.whereabouts}` : "elsewhere")}</span> `);
+					if (!away) $$renderer.push(`<!--[0--><button class="underline">Cut to ${escape_html(c.name)}</button>`);
+					else $$renderer.push("<!--[-1-->");
+					$$renderer.push(`<!--]--></li>`);
+				}
+				$$renderer.push(`<!--]--></ul>`);
+			} else {
+				$$renderer.push("<!--[-1-->");
+				Textarea($$renderer, {
+					size: "sm",
+					rows: 2,
+					onkeydown,
+					disabled: blocked(),
+					"aria-label": prompt(),
+					placeholder: prompt(),
+					get value() {
+						return draft;
+					},
+					set value($$value) {
+						draft = $$value;
+						$$settled = false;
+					}
+				});
+			}
+			$$renderer.push(`<!--]--> `);
+			if (elsewhere.length && !waiting) {
+				$$renderer.push(`<!--[0--><ul class="flex flex-wrap gap-2 text-xs" aria-label="Elsewhere"><!--[-->`);
+				const each_array_2 = ensure_array_like(elsewhere);
+				for (let $$index_2 = 0, $$length = each_array_2.length; $$index_2 < $$length; $$index_2++) {
+					let c = each_array_2[$$index_2];
 					$$renderer.push(`<li class="flex items-center gap-1 rounded-control bg-surface px-2 py-1 text-muted"><span>${escape_html(c.name)} · elsewhere${escape_html(c.whereabouts ? `: ${c.whereabouts}` : "")}</span> `);
 					if (!away) $$renderer.push(`<!--[0--><button class="underline">Cut to ${escape_html(c.name)}</button>`);
 					else $$renderer.push("<!--[-1-->");
@@ -668,8 +682,8 @@ function FloorComposer($$renderer, $$props) {
 					$$renderer.push(`<!---->`);
 				} else $$renderer.push(`<!--[-1--><span class="text-muted">Waiting for the Host to start the DM; your drafts wait here.</span>`);
 				$$renderer.push(`<!--]--></div>`);
-			} else {
-				$$renderer.push(`<!--[-1--><div class="flex items-center justify-end gap-2"><span class="mr-auto text-xs text-muted">Enter adds to the tray · Ctrl+Enter sends and closes · Shift+Enter for a new line</span> `);
+			} else if (!waiting) {
+				$$renderer.push(`<!--[1--><div class="flex items-center justify-end gap-2"><span class="mr-auto text-xs text-muted">Enter adds to the tray · Ctrl+Enter sends and closes · Shift+Enter for a new line</span> `);
 				Button($$renderer, {
 					size: "sm",
 					variant: "secondary",
@@ -691,7 +705,7 @@ function FloorComposer($$renderer, $$props) {
 					$$slots: { default: true }
 				});
 				$$renderer.push(`<!----></div>`);
-			}
+			} else $$renderer.push("<!--[-1-->");
 			$$renderer.push(`<!--]--></div>`);
 		}
 		do {
@@ -862,37 +876,39 @@ function SceneRail($$renderer, $$props) {
 }
 // src/lib/play/Rail.svelte
 function Rail($$renderer, $$props) {
-	/**
-	* The play console's right rail: the clock and Scene, the initiative order in a Combat, and
-	* the Journal of what the acting Character believes. On a wide screen it is held to its
-	* column's height: the Scene card keeps its size, and the initiative and Journal cards share
-	* the rest, each scrolling its own body under a pinned header.
-	*/
-	let { scene, believer, entries, actor } = $$props;
-	$$renderer.push(`<aside aria-label="Scene" class="flex min-h-0 flex-col gap-3 overflow-y-auto text-sm lg:overflow-hidden">`);
-	SceneRail($$renderer, { scene });
-	$$renderer.push(`<!----> `);
-	{
-		function heading($$renderer) {
-			$$renderer.push(`<!---->What ${escape_html(believer)} knows`);
-		}
-		RailCard($$renderer, {
-			id: "knows-heading",
-			headingClass: "text-xs font-semibold text-muted uppercase",
-			heading,
-			children: ($$renderer) => {
-				Journal($$renderer, {
-					entries,
-					actor
-				});
-			},
-			$$slots: {
-				heading: true,
-				default: true
+	$$renderer.component(($$renderer) => {
+		/**
+		* The play console's right rail: the clock and Scene, the initiative order in a Combat, and
+		* the Journal of what the viewed Character believes. On a wide screen it is held to its
+		* column's height: the Scene card keeps its size, and the initiative and Journal cards share
+		* the rest, each scrolling its own body under a pinned header.
+		*/
+		let { scene, journal, viewer } = $$props;
+		$$renderer.push(`<aside aria-label="Scene" class="flex min-h-0 flex-col gap-3 overflow-y-auto text-sm lg:overflow-hidden">`);
+		SceneRail($$renderer, { scene });
+		$$renderer.push(`<!----> `);
+		{
+			function heading($$renderer) {
+				$$renderer.push(`<!---->What ${escape_html(viewer.name)} knows`);
 			}
-		});
-	}
-	$$renderer.push(`<!----></aside>`);
+			RailCard($$renderer, {
+				id: "knows-heading",
+				headingClass: "text-xs font-semibold text-muted uppercase",
+				heading,
+				children: ($$renderer) => {
+					Journal($$renderer, {
+						entries: knownBy(journal, viewer.id),
+						actor: viewer.id
+					});
+				},
+				$$slots: {
+					heading: true,
+					default: true
+				}
+			});
+		}
+		$$renderer.push(`<!----></aside>`);
+	});
 }
 // src/lib/play/combat.ts
 /** Whose turn it is in the Combat, or null outside Combat or while it waits on initiative. */
@@ -901,13 +917,13 @@ function turnOf(combat) {
 }
 /**
 * The acting Character. In a running Combat the composer is locked to the Character whose turn it
-* is (none on an NPC's or Creature's turn) and the Player's pick waits; otherwise it is the pick, or
-* the first Character in the Scene who can act.
+* is (none on an NPC's or Creature's turn) and the Player's pick waits; otherwise it is the viewed
+* Character when they can act in the Scene, else the last such pick, else the first who can act.
 */
-function actingCharacter(actors, picked, combat) {
+function actingCharacter(actors, picked, combat, lastPicked = null) {
 	const turn = turnOf(combat);
 	if (turn) return actors.find((a) => a.id === turn.characterId) ?? null;
-	return actors.find((a) => a.id === picked) ?? actors[0] ?? null;
+	return actors.find((a) => a.id === picked) ?? actors.find((a) => a.id === lastPicked) ?? actors[0] ?? null;
 }
 // src/lib/play/PermissionCard.svelte
 function PermissionCard($$renderer, $$props) {
@@ -945,13 +961,43 @@ function PermissionCard($$renderer, $$props) {
 		$$renderer.push(`<!----></div></div>`);
 	});
 }
+// src/lib/play/claims.ts
+/**
+* Whether a browser is seated: it Claims a saved Character. A Draft Claim lets it keep building
+* but seats no one, as the server's per-Player reads count only Characters.
+*/
+var isSeated = (rows) => rows.some((r) => r.kind === "character" && r.claim === "yours");
+/** The Party's Claims as this browser sees them; a `claims` live message refreshes them. */
+var createClaimsQuery = (campaign, initial) => campaignQuery(claimsQueryKey, "claims", "The Claims could not be loaded", campaign, initial);
+/** Claim and Let go from the Take a seat dialog; throws the server's refusal. */
+function claimActions(campaign) {
+	const queryClient = useQueryClient();
+	async function change(url, init) {
+		const res = await fetch(url, init);
+		await queryClient.invalidateQueries({ queryKey: claimsQueryKey(campaign()) });
+		if (!res.ok) throw await refusal(res, "The Claim could not be changed");
+	}
+	return {
+		claim: (character) => change(campaignPath(campaign(), "claims"), {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ character })
+		}),
+		letGo: (character) => change(campaignPath(campaign(), `claims/${encodeURIComponent(character)}`), { method: "DELETE" }),
+		depart: (character) => change(campaignPath(campaign(), `claims/${encodeURIComponent(character)}/depart`), { method: "POST" }),
+		rejoin: (character) => change(campaignPath(campaign(), `claims/${encodeURIComponent(character)}/rejoin`), { method: "POST" }),
+		/** The Host frees a Character another browser holds. */
+		release: (character) => change(campaignPath(campaign(), `claims/${encodeURIComponent(character)}/release`), { method: "POST" })
+	};
+}
 // src/lib/play/TakeASeat.svelte
 function TakeASeat($$renderer, $$props) {
 	$$renderer.component(($$renderer) => {
 		/** Where "Create a Character" goes: the Party wizard. */
+		/** Whether a DM is at the table: Depart needs a live Session. */
 		/** Host only: frees a taken Character. */
-		let { open = void 0, rows, createHref, closeHref, problem = null, onclaim, onletgo, onrelease } = $$props;
-		const seated = derived(() => rows.some((r) => r.claim === "yours"));
+		let { open = void 0, rows, createHref, closeHref, problem = null, onclaim, onletgo, attended = true, ondepart, onrejoin, onrelease } = $$props;
+		const seated = derived(() => isSeated(rows));
 		let $$settled = true;
 		let $$inner_renderer;
 		function $$render_inner($$renderer) {
@@ -976,7 +1022,22 @@ function TakeASeat($$renderer, $$props) {
 							let row = each_array[$$index];
 							$$renderer.push(`<li class="flex items-center justify-between gap-3 rounded-panel border border-border p-2"><span>${escape_html(row.name)}</span> `);
 							if (row.claim === "yours") {
-								$$renderer.push("<!--[0-->");
+								$$renderer.push(`<!--[0--><span class="flex items-center gap-2">`);
+								if (ondepart && row.kind === "character") {
+									$$renderer.push("<!--[0-->");
+									Button($$renderer, {
+										size: "sm",
+										variant: "secondary",
+										disabled: !attended,
+										title: attended ? void 0 : "Depart needs a live Session: run dm in the Campaign folder",
+										onclick: () => ondepart(row.id),
+										children: ($$renderer) => {
+											$$renderer.push(`<!---->Depart`);
+										},
+										$$slots: { default: true }
+									});
+								} else $$renderer.push("<!--[-1-->");
+								$$renderer.push(`<!--]--> `);
 								Button($$renderer, {
 									size: "sm",
 									variant: "secondary",
@@ -986,8 +1047,19 @@ function TakeASeat($$renderer, $$props) {
 									},
 									$$slots: { default: true }
 								});
-							} else if (row.claim === "free") {
+								$$renderer.push(`<!----></span>`);
+							} else if (row.departed && row.claim === "free") {
 								$$renderer.push("<!--[1-->");
+								Button($$renderer, {
+									size: "sm",
+									onclick: () => onrejoin?.(row.id),
+									children: ($$renderer) => {
+										$$renderer.push(`<!---->Rejoin`);
+									},
+									$$slots: { default: true }
+								});
+							} else if (row.claim === "free") {
+								$$renderer.push("<!--[2-->");
 								Button($$renderer, {
 									size: "sm",
 									onclick: () => onclaim(row.id),
@@ -1214,7 +1286,7 @@ function _page($$renderer, $$props) {
 		const journal = createJournalQuery(() => data.campaign.id, () => data.journal);
 		const claims = createClaimsQuery(() => data.campaign.id, () => data.claims);
 		const seats = claimActions(() => data.campaign.id);
-		const seated = derived(() => claims.data.some((r) => r.claim === "yours"));
+		const seated = derived(() => isSeated(claims.data));
 		let seatOpen = false;
 		const actions = floorActions(() => data.campaign.id);
 		const calls = callActions(() => data.campaign.id);
@@ -1233,7 +1305,12 @@ function _page($$renderer, $$props) {
 				await actions.done();
 			});
 		}
-		let picked = null;
+		let viewed = null;
+		let lastInScene = null;
+		function view(id) {
+			viewed = id;
+			if (inScene().has(id)) lastInScene = id;
+		}
 		const inScene = derived(() => new Set(scene.data.present.map((c) => c.id)));
 		const sheets = derived(() => party.data.map((s) => {
 			const away = scene.data.elsewhere.find((c) => c.id === s.id);
@@ -1243,7 +1320,11 @@ function _page($$renderer, $$props) {
 			};
 		}));
 		const actors = derived(() => sheets().filter((s) => s.canAct && inScene().has(s.id)));
-		const acting = derived(() => actingCharacter(actors(), picked, scene.data.combat));
+		const acting = derived(() => actingCharacter(actors(), viewed, scene.data.combat, lastInScene));
+		const viewer = derived(() => sheets().find((s) => s.id === viewed) ?? acting() ?? sheets()[0]);
+		const mine = derived(() => new Set(party.data.map((s) => s.id)));
+		const elsewhere = derived(() => scene.data.elsewhere.filter((c) => mine().has(c.id)));
+		const waiting = derived(() => seated() && actors().length === 0 && elsewhere().length > 0);
 		const turn = derived(() => turnOf(scene.data.combat));
 		const archived = derived(() => data.campaign.status === "archived");
 		const attached = derived(() => sessions.data.includes(data.campaign.id));
@@ -1322,8 +1403,8 @@ function _page($$renderer, $$props) {
 			$$renderer.push(`<!--]--></header> <main${attr_class(clsx(["grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_minmax(0,1fr)_15rem]", !seated() && "pointer-events-none opacity-40"]))} aria-label="Play console"${attr("inert", !seated(), true)}>`);
 			CharacterSheet($$renderer, {
 				sheets: sheets(),
-				acting: acting()?.id ?? null,
-				onselect: (id) => picked = id,
+				acting: viewed ?? acting()?.id ?? null,
+				onselect: view,
 				onlevelup: archived() ? void 0 : (id, picks) => attempt(() => levelUp(data.campaign.id, id, picks)),
 				onsavedetails: archived() ? void 0 : (id, details) => saveDetails(data.campaign.id, id, details)
 			});
@@ -1396,7 +1477,8 @@ function _page($$renderer, $$props) {
 					ondone: done,
 					onedit: (id, text) => attempt(() => actions.edit(id, text)),
 					onwithdraw: (id) => attempt(() => actions.withdraw(id)),
-					elsewhere: scene.data.elsewhere,
+					elsewhere: elsewhere(),
+					waiting: waiting(),
 					oncut: (id) => attempt(() => actions.cut(id)),
 					returned: seated() ? floor.data.returned : [],
 					onreturned: (ids) => attempt(() => actions.clearReturned(ids)),
@@ -1406,13 +1488,15 @@ function _page($$renderer, $$props) {
 				$$renderer.push(`<!---->`);
 			}
 			$$renderer.push(`<!--]--></section> `);
-			Rail($$renderer, {
-				scene: scene.data,
-				believer: acting()?.name ?? "the Party",
-				entries: acting() ? knownBy(journal.data, acting().id) : journal.data.entries,
-				actor: acting()?.id
-			});
-			$$renderer.push(`<!----></main> `);
+			if (viewer()) {
+				$$renderer.push("<!--[0-->");
+				Rail($$renderer, {
+					scene: scene.data,
+					journal: journal.data,
+					viewer: viewer()
+				});
+			} else $$renderer.push("<!--[-1-->");
+			$$renderer.push(`<!--]--></main> `);
 			TakeASeat($$renderer, {
 				rows: claims.data,
 				createHref: resolve("/campaigns/[id]/party", { id: data.campaign.id }),
@@ -1420,6 +1504,9 @@ function _page($$renderer, $$props) {
 				problem,
 				onclaim: (id) => attempt(() => seats.claim(id)),
 				onletgo: (id) => attempt(() => seats.letGo(id)),
+				attended: attached(),
+				ondepart: (id) => attempt(() => seats.depart(id)),
+				onrejoin: (id) => attempt(() => seats.rejoin(id)),
 				onrelease: (id) => attempt(() => seats.release(id)),
 				get open() {
 					return seatOpen;

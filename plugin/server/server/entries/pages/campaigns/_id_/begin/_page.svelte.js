@@ -4,7 +4,7 @@ import "../../../../../chunks/forms.js";
 import "../../../../../chunks/paths.js";
 import { i as CreationStepper, t as CreationPage } from "../../../../../chunks/CreationPage.js";
 import { n as createSessionsQuery, t as DmBadge } from "../../../../../chunks/DmBadge.js";
-import { h as Journal, o as createJournalQuery, u as createTimelineQuery } from "../../../../../chunks/floor-client.js";
+import { g as Journal, o as createJournalQuery, u as createTimelineQuery } from "../../../../../chunks/floor-client.js";
 import { t as Alert } from "../../../../../chunks/Alert.js";
 import { t as Button } from "../../../../../chunks/Button.js";
 import { t as Link } from "../../../../../chunks/Link.js";

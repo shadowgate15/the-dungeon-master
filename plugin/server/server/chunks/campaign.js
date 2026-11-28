@@ -1453,17 +1453,24 @@ function pageText({ db }, handle) {
 	return db.select({ text: pageRevision.text }).from(pageRevision).where(eq(pageRevision.handle, handle)).orderBy(desc(pageRevision.id)).get()?.text;
 }
 /**
-* Reveals since the last lint whose new Beliefs belong to a Character the latest Narration
-* before the Reveal did not reach. Reveals keep their default Holders (ADR 0007); this only reads.
+* Reveals since the last lint whose new Beliefs belong to a Character no Narration of the
+* Reveal's turn reached. Reveals keep their default Holders (ADR 0007); this only reads.
 */
 function revealsOutsideAudience({ db }) {
 	const since = lastLint(db)?.id ?? 0;
 	const characters = new Map(characterHolders(db).map((c) => [c.id, c.handle]));
 	const reveals = db.select().from(event).where(and(eq(event.kind, "beliefs_revealed"), gt(event.id, since))).orderBy(asc(event.id)).all();
 	const findings = [];
+	const closes = db.select({ at: floor.closedAt }).from(floor).where(eq(floor.state, "closed")).all().map((f) => f.at);
 	for (const reveal of reveals) {
-		const narration = db.select({ audience: event.audience }).from(event).where(and(eq(event.kind, "narration"), lt(event.id, reveal.id), sql`coalesce(json_extract(${event.data}, '$.recap'), 0) = 0`)).orderBy(desc(event.id)).get();
-		if (!narration) continue;
+		const start = Math.max(-Infinity, ...closes.filter((at) => at <= reveal.createdAt));
+		const end = Math.min(Infinity, ...closes.filter((at) => at > reveal.createdAt));
+		const narrations = db.select({
+			audience: event.audience,
+			at: event.createdAt
+		}).from(event).where(and(eq(event.kind, "narration"), sql`coalesce(json_extract(${event.data}, '$.recap'), 0) = 0`)).all().filter((n) => n.at >= start && n.at < end);
+		if (!narrations.length) continue;
+		const reached = new Set(narrations.flatMap((n) => n.audience));
 		const ids = Array.isArray(reveal.data?.beliefs) ? reveal.data.beliefs : [];
 		if (!ids.length) continue;
 		const rows = db.select({
@@ -1471,7 +1478,7 @@ function revealsOutsideAudience({ db }) {
 			holder: belief.holderCharacter
 		}).from(belief).where(inArray(belief.id, ids)).orderBy(asc(belief.id)).all();
 		for (const row of rows) {
-			if (row.holder === null || narration.audience.includes(row.holder)) continue;
+			if (row.holder === null || reached.has(row.holder)) continue;
 			findings.push({
 				kind: "reveal_outside_audience",
 				holder: characters.get(row.holder) ?? "?",
@@ -2016,6 +2023,11 @@ function inScene(place, row) {
 /** Live NPCs whose whereabouts is `place`. */
 function npcsAt(db, place) {
 	return db.select().from(entity).where(and(eq(entity.type, "npc"), isNull(entity.retiredAt))).orderBy(entity.name).all().filter((e) => e.fields.whereabouts === place && e.fields.status !== "dead");
+}
+/** The Characters in the Scene who can act: whom the Floor and a Call can ask. */
+function inSceneCharacters(db) {
+	const place = scenePlace(db);
+	return db.select().from(character).all().filter((c) => canAct(c) && inScene(place, c));
 }
 /**
 * Who is in the Scene, worked out from whereabouts (never stored): the Characters there who are
@@ -2990,19 +3002,23 @@ function currentTurn(db) {
 	return db.select().from(combatant$1).where(eq(combatant$1.id, live.current)).get() ?? null;
 }
 // src/lib/server/play/log.ts
-/** The default Audience: every Party Character now, in the order they joined (ADR 0008). */
+/**
+* The default Audience: the Party now, every Character that has not departed, in the order they
+* joined (ADR 0008). A departed Character who Rejoins never hears what was said meanwhile.
+*/
 function partyAudience(db) {
-	return db.select({ id: character.id }).from(character).orderBy(sql`rowid`).all().map((c) => c.id);
+	return db.select({ id: character.id }).from(character).where(ne(character.status, "departed")).orderBy(sql`rowid`).all().map((c) => c.id);
 }
-/** The ids of the Characters `viewer`'s browser holds a Claim on: what it may see (ADR 0008). */
-function claimedBy(db, viewer) {
-	return db.select({ id: character.id }).from(character).where(eq(character.controllingPlayer, viewer)).all().map((c) => c.id);
+/** The ids of the Characters `browser` holds a Claim on: what it may see (ADR 0008). */
+function claimedBy(db, browser) {
+	return db.select({ id: character.id }).from(character).where(eq(character.controllingPlayer, browser)).all().map((c) => c.id);
 }
 /**
-* Whether an Audience reaches at least one of the viewer's Claimed Characters. An empty Audience
-* was written before the Party had any Character, so it is everyone's.
+* Whether an Audience reaches at least one of a browser's Claimed Characters. An empty Audience
+* was written before the Party had any Character, so it reaches every browser with a Claim; a
+* browser with none sees nothing.
 */
-var reaches = (audience, claimed) => audience.length === 0 || audience.some((id) => claimed.has(id));
+var reaches = (audience, claimed) => claimed.size > 0 && (audience.length === 0 || audience.some((id) => claimed.has(id)));
 /**
 * The Campaign's current stamp: the open Session (null offline) and the Campaign clock's minute.
 */
@@ -3064,7 +3080,8 @@ function lapseClaims(db) {
 * The Session for a DM attaching through `bridge` (one per Claude Code session). A reconnect of
 * the same bridge keeps its Session, even one End Session closed. A new bridge opens the next
 * Session; an older open one stays open for its catch-up close, unless it has no Narration, in
-* which case it closes now with no summary. With no bridge, the current Session is reused.
+* which case it closes now with no summary. Either way its Claims lapse. With no bridge, the
+* current Session is reused.
 */
 function openSession(db, at, bridge) {
 	const pick = {
@@ -3081,10 +3098,9 @@ function openSession(db, at, bridge) {
 			number: current.number
 		};
 	}
-	for (const stale of db.select().from(session).where(isNull(session.closedAt)).all()) if (!hasNarration(db, stale.id)) {
-		db.update(session).set({ closedAt: at }).where(eq(session.id, stale.id)).run();
-		lapseClaims(db);
-	}
+	const stale = db.select().from(session).where(isNull(session.closedAt)).all();
+	for (const s of stale) if (!hasNarration(db, s.id)) db.update(session).set({ closedAt: at }).where(eq(session.id, s.id)).run();
+	if (stale.length > 0) lapseClaims(db);
 	const last = db.select({ number: session.number }).from(session).orderBy(desc(session.number)).get();
 	return db.insert(session).values({
 		number: (last?.number ?? 0) + 1,
@@ -3131,18 +3147,25 @@ function rollEntry(id, data, shown) {
 	};
 }
 /** One logged Event as timeline entries: none, one, or one per roll of an NPC's `rolls`. */
-function entriesFor(e, shown) {
+function entriesFor(e, shown, browser) {
 	if (e.kind === "rolls" && !e.dmOnly) return (e.data?.rolls ?? []).map((r, i) => rollEntry(`e${e.id}-${i}`, r, shown));
-	const entry = entryFor(e, shown);
+	const entry = entryFor(e, shown, browser);
 	return entry ? [entry] : [];
 }
-/** The names of an Audience narrower than the Party, for the "🔒 to" tag; undefined otherwise. */
-function tagFor(audience, party, names) {
-	if (party.every((id) => audience.includes(id))) return void 0;
-	return audience.flatMap((id) => names.has(id) ? [names.get(id)] : []);
+/**
+* The names of an Audience narrower than the Party it was written to, for the "🔒 to" tag;
+* undefined otherwise. The Party then is every Character created by `at`, the rule migration 0019
+* uses, so a Character who joins later doesn't narrow older entries.
+*/
+function tagFor(audience, at, party) {
+	if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return void 0;
+	return party.filter((c) => audience.includes(c.id)).map((c) => c.name);
 }
-/** One logged Event as a timeline entry, or null for one the timeline does not show. */
-function entryFor(e, shown) {
+/**
+* One logged Event as a timeline entry, or null for one the timeline does not show. A Declaration
+* or answer says only whether `browser` made it, never which browser did.
+*/
+function entryFor(e, shown, browser) {
 	if (e.dmOnly || !SHOWN.has(e.kind)) return null;
 	const data = e.data ?? {};
 	const id = `e${e.id}`;
@@ -3150,7 +3173,7 @@ function entryFor(e, shown) {
 		type: "declaration",
 		id,
 		character: String(data.characterName),
-		player: String(data.player),
+		own: data.player === browser,
 		text: String(data.text)
 	};
 	if (e.kind === "turn_error") return {
@@ -3162,7 +3185,7 @@ function entryFor(e, shown) {
 	if (e.kind === "answer") return {
 		type: "answer",
 		id,
-		player: String(data.player),
+		own: data.player === browser,
 		question: String(data.question ?? ""),
 		text: String(data.text)
 	};
@@ -3179,13 +3202,13 @@ function entryFor(e, shown) {
 * with each DM activity line after the Event it follows, plus the awaiting Narration flag. Every
 * entry is built here from Player-safe fields; nothing raw passes through.
 */
-function timeline(db, viewer) {
-	const claimed = new Set(claimedBy(db, viewer));
-	const party = partyAudience(db);
-	const names = new Map(db.select({
+function timeline(db, browser) {
+	const claimed = new Set(claimedBy(db, browser));
+	const party = db.select({
 		id: character.id,
-		name: character.name
-	}).from(character).all().map((c) => [c.id, c.name]));
+		name: character.name,
+		createdAt: character.createdAt
+	}).from(character).orderBy(sql`rowid`).all();
 	const lines = db.select().from(activityLine).orderBy(asc(activityLine.id)).all();
 	const shown = (handle, name) => typeof handle === "string" && handleKind(handle) === "npc" ? believedName(db, handle) ?? "a stranger" : name;
 	const entries = [];
@@ -3204,8 +3227,8 @@ function timeline(db, viewer) {
 	for (const e of db.select().from(event).orderBy(asc(event.id)).all()) {
 		flushUntil(e.id);
 		if (!reaches(e.audience, claimed)) continue;
-		const tag = tagFor(e.audience, party, names);
-		for (const entry of entriesFor(e, shown)) entries.push(tag ? {
+		const tag = tagFor(e.audience, e.createdAt, party);
+		for (const entry of entriesFor(e, shown, browser)) entries.push(tag ? {
 			...entry,
 			audience: tag
 		} : entry);
@@ -3214,7 +3237,7 @@ function timeline(db, viewer) {
 	return {
 		entries,
 		awaitingSince: awaitingNarrationSince(db),
-		call: openCallView(db, claimed)
+		call: openCallView(db, browser)
 	};
 }
 // src/lib/server/play/sequences.ts
@@ -3522,7 +3545,7 @@ function openCall(db, input, { at, openedBy, audience = partyAudience(db) }) {
 		createdAt: at
 	}).returning({ id: call.id }).get().id;
 	const scene = scenePlace(db);
-	(!Array.isArray(input) && input.kind === "question" ? playersAtTable(db).map((player) => ({ player })) : (Array.isArray(input) ? input : [input]).flatMap((check) => [check.character].flat().map((ref) => {
+	(!Array.isArray(input) && input.kind === "question" ? (askable(db, audience).length ? askable(db, audience) : [SOLO_PLAYER]).map((player) => ({ player })) : (Array.isArray(input) ? input : [input]).flatMap((check) => [check.character].flat().map((ref) => {
 		const who = findCharacter(db, ref);
 		requireInAudience(who, audience);
 		if (!inScene(scene, who)) throw new ToolError("not_in_scene", `${who.name} is not in the Scene`, "Move the Scene to where they are first, or call on a Character in the Scene");
@@ -3550,7 +3573,7 @@ function attachPending(db, id, openedBy, audience) {
 	const asked = db.select({
 		id: character.id,
 		name: character.name
-	}).from(callPart).innerJoin(character, eq(character.id, callPart.characterId)).where(and(eq(callPart.callId, id))).all();
+	}).from(callPart).innerJoin(character, eq(character.id, callPart.characterId)).where(eq(callPart.callId, id)).all();
 	for (const who of asked) requireInAudience(who, audience);
 	const attached = db.update(call).set({
 		state: "open",
@@ -3657,29 +3680,35 @@ function cancelPendingCall(db, id, at) {
 		closedAt: at
 	}).where(and(eq(call.id, id), eq(call.state, "pending"))).returning({ id: call.id }).get()) throw new ToolError("unknown_call", `No pending Call has the id ${id}`, "Only a pending Call an action tool returned, not yet attached, can be cancelled");
 }
-/** The Players at the table: everyone with a Character who can act (solo play: one). */
-function playersAtTable(db) {
-	const players = new Set(db.select().from(character).all().filter(canAct).map((c) => c.controllingPlayer).filter((p) => p !== null));
-	return players.size ? [...players] : [SOLO_PLAYER];
+/**
+* The browsers a Call with this Audience can ask: each Claims a Character in the Scene that the
+* Audience reaches.
+*/
+function askable(db, audience) {
+	return [...new Set(inSceneCharacters(db).filter((c) => audience.includes(c.id)).map((c) => c.controllingPlayer).filter((p) => p !== null))];
 }
-/** The open Call, Player-safe (no DC, no tier), or null when none is open. */
-function openCallView(db, claimed) {
+/**
+* The open Call as `browser` sees it, Player-safe (no DC, no tier, no browser ids), or null when
+* none is open or its Audience reaches none of the browser's Claimed Characters.
+*/
+function openCallView(db, browser) {
 	const open = openCallRow(db);
 	if (!open) return null;
-	if (claimed && !open.audience.some((id) => claimed.has(id))) return null;
+	if (!reaches(open.audience, new Set(claimedBy(db, browser)))) return null;
 	const parts = db.select({
 		part: callPart,
-		characterName: character.name
+		characterName: character.name,
+		controllingPlayer: character.controllingPlayer
 	}).from(callPart).leftJoin(character, eq(character.id, callPart.characterId)).where(eq(callPart.callId, open.id)).orderBy(asc(callPart.position)).all();
 	return {
 		id: open.id,
 		kind: open.kind,
 		text: open.text,
 		choices: open.choices,
-		parts: parts.map(({ part, characterName }) => ({
+		parts: parts.map(({ part, characterName, controllingPlayer }) => ({
 			id: part.id,
 			character: characterName,
-			player: part.player,
+			own: (part.characterId ? controllingPlayer : part.player) === browser,
 			label: labelOf(part, open.kind),
 			reason: part.reason,
 			mode: part.mode,
@@ -3721,13 +3750,17 @@ var tag = (p, label) => p.rolledByCode ? `[${p.characterName}]` : `[${p.characte
 /** The DM's view of one answered part: who, what, the dice, the DC and the outcome. */
 function resultLine(p, label) {
 	const line = describePart(p, label);
-	return p.rolledByCode ? `${line} ${ROLLED_BY_CODE}` : line;
+	return p.rolledByCode && p.characterId ? `${line} ${ROLLED_BY_CODE}` : line;
 }
+/** Who answered a question part code passed: no browser could be asked. */
+var NO_ONE = "no one to answer";
+/** A question part's answer when code passes it. */
+var PASSED = "passed";
 function describePart(p, label) {
 	if (p.kind === "reaction") return reactionLine(p, label);
 	if (p.hitDice) return `${tag(p, label)} Hit Dice: ${hitDiceText(p.hitDice)}`;
 	if (p.sequence) return `${tag(p, label)} ${sequenceText(p.sequence, p.mode)}`;
-	if (p.result === null) return `[${label(p.player)}] ${p.answer}`;
+	if (p.result === null) return `[${p.rolledByCode ? NO_ONE : label(p.player)}] ${p.answer}`;
 	const r = p.result;
 	const dice = r.dice.length > 1 ? `${r.dice.join("/")} (${p.mode}) kept ${r.kept}` : `${r.kept}`;
 	const modifier = r.modifier >= 0 ? `+ ${r.modifier}` : `- ${-r.modifier}`;
@@ -3758,7 +3791,7 @@ function hitDiceText(spend) {
 	return `spent ${rolls.length} d${spend.die}: ${rolls.join(" + ")}${modifier} = ${spend.healed} HP → ${spend.after.hp}/${spend.after.max} HP`;
 }
 /** The `call_result` channel event: one body line per part, in order. */
-function callResultEvent(result, label = (browser) => browser) {
+function callResultEvent(result, label) {
 	return {
 		content: [...result.parts.map((p) => resultLine(p, label)), ...result.after ?? []].join("\n"),
 		meta: {
@@ -3803,7 +3836,7 @@ function createCalls(db, now = Date.now) {
 			db.update(callPart).set({
 				...values,
 				answeredAt: finished ? at : null,
-				...player === null && { rolledByCode: true }
+				...player === null ? { rolledByCode: true } : { player }
 			}).where(eq(callPart.id, partId)).run();
 			logEvent(db, {
 				tool: "call",
@@ -3836,7 +3869,7 @@ function createCalls(db, now = Date.now) {
 			logEvent(db, {
 				tool: "call",
 				kind: "call_result",
-				summary: callResultEvent(result).content,
+				summary: callResultEvent(result, playerLabels(db)).content,
 				data: { call: callId },
 				dmOnly: true,
 				audience: open.audience
@@ -4090,6 +4123,22 @@ function createCalls(db, now = Date.now) {
 					const { choices } = db.select().from(call).where(eq(call.id, callId)).get();
 					return chooseReaction(part, choices, PASS);
 				}
+				if (!part.characterId) {
+					const { text: question } = db.select().from(call).where(eq(call.id, callId)).get();
+					return {
+						values: { answer: PASSED },
+						event: {
+							kind: "answer",
+							summary: `${NO_ONE}: ${PASSED}`,
+							data: {
+								part: partId,
+								player: null,
+								question,
+								text: PASSED
+							}
+						}
+					};
+				}
 				return rollPart(part, kind, dice, part.player);
 			});
 			const left = db.select().from(callPart).where(eq(callPart.id, partId)).get();
@@ -4107,12 +4156,13 @@ function createCalls(db, now = Date.now) {
 			for (;;) {
 				const open = openCallRow(db);
 				if (!open) return result;
+				const asked = askable(db, open.audience);
 				const unanswered = db.select({
 					part: callPart,
-					owner: character.controllingPlayer
-				}).from(callPart).innerJoin(character, eq(character.id, callPart.characterId)).where(and(eq(callPart.callId, open.id), isNull(callPart.answeredAt))).orderBy(asc(callPart.position)).all();
-				const outstanding = db.select({ id: callPart.id }).from(callPart).where(and(eq(callPart.callId, open.id), isNull(callPart.answeredAt))).all().length;
-				const next = unanswered.find(({ owner }) => owner === null);
+					holder: character.controllingPlayer
+				}).from(callPart).leftJoin(character, eq(character.id, callPart.characterId)).where(and(eq(callPart.callId, open.id), isNull(callPart.answeredAt))).orderBy(asc(callPart.position)).all();
+				const outstanding = unanswered.length;
+				const next = unanswered.find(({ part, holder }) => part.characterId ? holder === null : !asked.includes(part.player));
 				if (!next || !(opening || outstanding === 1)) return result;
 				result = rollByCode(open.id, next.part.id, dice) ?? result;
 			}
@@ -4124,8 +4174,6 @@ function createCalls(db, now = Date.now) {
 		return settleUnclaimed(dice);
 	}
 	return {
-		/** The open Call, Player-safe. */
-		open: () => openCallView(db),
 		/**
 		* Rolls one Check part in code for its Controlling Player; returns the Call's result when this
 		* roll completes it, null otherwise.
@@ -4160,7 +4208,7 @@ function createCalls(db, now = Date.now) {
 					values: { answer: clean },
 					event: {
 						kind: "answer",
-						summary: `${player}: ${clean}`,
+						summary: `${playerLabels(db)(player)}: ${clean}`,
 						data: {
 							part: partId,
 							player,
@@ -4246,9 +4294,12 @@ function toPlaySheet(c, levelUp) {
 		}
 	};
 }
-/** The play sheet of every saved Character in the Party, oldest first. */
-function playSheets(party, viewer) {
-	return party.list().flatMap((m) => m.kind === "character" && (viewer === void 0 || party.character(m.id).character.controllingPlayer === viewer) ? [toPlaySheet(party.character(m.id).character, party.levelUpOffer(m.id))] : []);
+/**
+* The play sheets of the saved Characters `browser` Claims, oldest first; `AS_DM` reads the whole
+* Party.
+*/
+function playSheets(party, browser) {
+	return party.list().flatMap((m) => m.kind === "character" && (browser === AS_DM || party.character(m.id).character.controllingPlayer === browser) ? [toPlaySheet(party.character(m.id).character, party.levelUpOffer(m.id))] : []);
 }
 // src/lib/server/play/core-block.ts
 /**
@@ -4301,7 +4352,7 @@ function deathSavesText(saves) {
 function partyPart({ party, db }) {
 	const status = new Map(party.list().flatMap((m) => m.kind === "character" ? [[m.id, m.status]] : []));
 	const handles = new Map(characterRefs(db).map((c) => [c.row.id, c.handle]));
-	const sheets = playSheets(party);
+	const sheets = playSheets(party, AS_DM);
 	if (sheets.length === 0) return "Party: no Characters yet.";
 	return ["Party:", ...sheets.map((c) => {
 		const hp = `HP ${c.hp.current}/${c.hp.max ?? "?"}${c.hp.temp ? ` (+${c.hp.temp} temp)` : ""}`;
@@ -4486,6 +4537,8 @@ function createDmChannels(library) {
 	} });
 }
 // src/lib/server/character/party.ts
+/** Who writes a Character or Draft: a browser, which must hold its Claim, or the DM's own code. */
+var AS_DM = Symbol("the DM");
 /** An edit only the DM may make while no DM is at the table to make it. */
 var DmOnlyEditError = class extends Error {};
 var DETAIL_LIMITS = {
@@ -4576,7 +4629,9 @@ function createParty(db, now = Date.now, { attended = () => true } = {}) {
 		if (!mapped) throw new CharacterValidationError("Finish every step before saving");
 		return mapped;
 	}
-	const claimOf = (holder, browser) => holder === null ? "free" : holder === browser ? "yours" : "taken";
+	const claimStateFor = (holder, browser) => holder === null ? "free" : holder === browser ? "yours" : "taken";
+	/** The Host may Release a Character or Draft another browser holds. */
+	const releasable = (holder, browser) => browser === "player" && claimStateFor(holder, browser) === "taken" ? { releasable: true } : {};
 	/** The Character or draft with this id, as the table to write its Claim to. */
 	function claimable(id) {
 		const saved = db.select().from(character).where(eq(character.id, id)).get();
@@ -4597,11 +4652,11 @@ function createParty(db, now = Date.now, { attended = () => true } = {}) {
 		throw new CharacterNotFoundError("Character not found");
 	}
 	/**
-	* Refuses a write from a browser that does not hold the Claim, the Host included. Without a
-	* `browser` the write is the DM's own (its tools), which no Claim gates.
+	* Refuses a write from a browser that does not hold the Claim, the Host included. The DM's own
+	* writes (`AS_DM`) pass: no Claim gates them.
 	*/
 	function requireClaim(id, browser) {
-		if (browser === void 0) return;
+		if (browser === AS_DM) return;
 		const target = claimable(id);
 		if (target.holder !== browser) throw new ClaimRefusedError(`${target.name || "This Character"} is not yours: Claim it first`);
 	}
@@ -4615,19 +4670,21 @@ function createParty(db, now = Date.now, { attended = () => true } = {}) {
 				kind: "character",
 				id: c.id,
 				name: c.name,
-				claim: claimOf(c.controllingPlayer, browser),
-				...browser === "player" && claimOf(c.controllingPlayer, browser) === "taken" ? { releasable: true } : {}
+				claim: claimStateFor(c.controllingPlayer, browser),
+				...releasable(c.controllingPlayer, browser),
+				...c.status === "departed" ? { departed: true } : {}
 			}));
 			const drafts = db.select().from(characterDraft).orderBy(asc(characterDraft.createdAt), asc(sql`${characterDraft}.rowid`)).all().map((d) => ({
 				kind: "draft",
 				id: d.id,
 				name: d.data.name.trim(),
-				claim: claimOf(d.controllingPlayer, browser)
+				claim: claimStateFor(d.controllingPlayer, browser),
+				...releasable(d.controllingPlayer, browser)
 			}));
 			return [...saved, ...drafts];
 		},
 		/** A saved Character's name and the browser holding it now (null when unclaimed); null for a Draft. */
-		claimOf(id) {
+		holderOf(id) {
 			const saved = db.select().from(character).where(eq(character.id, id)).get();
 			return saved ? {
 				name: saved.name,
@@ -4642,7 +4699,35 @@ function createParty(db, now = Date.now, { attended = () => true } = {}) {
 		claim(id, browser) {
 			const target = claimable(id);
 			if (target.holder !== null) throw new ClaimRefusedError(`${target.name} is taken`);
+			if (target.table === character && characters.get(id)?.status === "departed") throw new ClaimRefusedError(`${target.name} has departed: Rejoin instead`);
 			db.update(target.table).set({ controllingPlayer: browser }).where(and(eq(target.table.id, id), isNull(target.table.controllingPlayer))).run();
+		},
+		/**
+		* The browser's Character leaves the Party: the status is set here, and the Claim is dropped.
+		* Needs the Claim and a live Session (the caller checks for the DM).
+		*/
+		depart(id, browser) {
+			const target = claimable(id);
+			if (target.holder !== browser) throw new ClaimRefusedError(`${target.name} is not yours`);
+			if (characters.get(id)?.status !== "alive") throw new ClaimRefusedError(`${target.name} cannot depart`);
+			db.update(character).set({
+				status: "departed",
+				controllingPlayer: null
+			}).where(eq(character.id, id)).run();
+		},
+		/**
+		* A departed Character comes back to the Party and the browser Claims it, with or without a
+		* Session. With no DM at the table the next opening says so.
+		*/
+		rejoin(id, browser) {
+			const target = claimable(id);
+			if (target.table !== character || characters.get(id)?.status !== "departed") throw new ClaimRefusedError(`${target.name} has not departed`);
+			if (target.holder !== null) throw new ClaimRefusedError(`${target.name} is taken`);
+			db.update(character).set({
+				status: "alive",
+				controllingPlayer: browser
+			}).where(eq(character.id, id)).run();
+			noteChange(id, `${target.name} rejoined the Party`);
 		},
 		/** The browser gives up a Claim it holds. */
 		letGo(id, browser) {
@@ -4870,11 +4955,9 @@ function createFloor(db, now = Date.now) {
 			createdAt: at
 		}).returning({ id: floor.id }).get().id;
 	}
-	/** The Players at the table: everyone with a Character in the Scene who can act. */
+	/** The browsers at the table: each Claims a Character in the Scene who can act. */
 	function playersAtTable() {
-		const place = scenePlace(db);
-		const actors = db.select().from(character).all().filter((c) => canAct(c) && inScene(place, c));
-		return [...new Set(actors.map((c) => c.controllingPlayer).filter((p) => p !== null))];
+		return [...new Set(inSceneCharacters(db).map((c) => c.controllingPlayer).filter((p) => p !== null))];
 	}
 	function cleanText(text) {
 		const trimmed = typeof text === "string" ? text.replace(/\s*[\r\n]+\s*/g, " ").trim() : "";
@@ -4898,24 +4981,23 @@ function createFloor(db, now = Date.now) {
 			text: returnedDraft.text
 		}).from(returnedDraft).innerJoin(character, eq(character.id, returnedDraft.characterId)).where(eq(returnedDraft.player, player)).orderBy(asc(returnedDraft.createdAt), asc(sql`${returnedDraft}.rowid`)).all();
 	}
-	/** Who is at the table for `viewer`: each browser's in-Scene Characters, and the unclaimed. */
-	function table(viewer, done) {
-		const place = scenePlace(db);
-		const inPlay = db.select().from(character).all().filter((c) => canAct(c) && inScene(place, c));
+	/** Who is at the table for `browser`: each browser's in-Scene Characters, and the unclaimed. */
+	function table(browser, done) {
+		const inPlay = inSceneCharacters(db);
 		const byBrowser = /* @__PURE__ */ new Map();
 		for (const c of inPlay) {
-			const owner = c.controllingPlayer;
-			if (owner === null) continue;
-			const seat = byBrowser.get(owner) ?? {
-				own: owner === viewer,
+			const holder = c.controllingPlayer;
+			if (holder === null) continue;
+			const seat = byBrowser.get(holder) ?? {
+				own: holder === browser,
 				characters: [],
-				done: done.includes(owner)
+				done: done.includes(holder)
 			};
 			seat.characters.push({
 				id: c.id,
 				name: c.name
 			});
-			byBrowser.set(owner, seat);
+			byBrowser.set(holder, seat);
 		}
 		return {
 			browsers: [...byBrowser.values()],
@@ -4941,9 +5023,9 @@ function createFloor(db, now = Date.now) {
 				characterName: character.name,
 				player: declaration.player,
 				text: declaration.text
-			}).from(declaration).innerJoin(character, eq(character.id, declaration.characterId)).where(eq(declaration.floorId, floorId)).orderBy(asc(declaration.position)).all().map((d) => ({
+			}).from(declaration).innerJoin(character, eq(character.id, declaration.characterId)).where(eq(declaration.floorId, floorId)).orderBy(asc(declaration.position)).all().map(({ player: from, ...d }) => ({
 				...d,
-				own: d.player === player
+				own: from === player
 			})),
 			...seats,
 			returned: returned(player)
@@ -5093,13 +5175,13 @@ var SOMEONE = "someone";
 */
 var plainFor = (db) => (text) => text.replace(/\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g, (_, inner) => HANDLE.test(inner) ? believedName(db, inner) ?? SOMEONE : inner);
 /**
-* The Player's Journal: their Characters' current Beliefs as each was learned, one entry per
+* The Journal `browser` sees: its Claimed Characters' current Beliefs as each was learned, one entry per
 * thing believed with every Character who holds it. Built from the Knowledge layer only, never
 * from the World layer or an NPC's Beliefs, and with the truth stripped (ADR 0007).
 */
-function journal(db, player) {
+function journal(db, browser) {
 	const plain = plainFor(db);
-	const characters = characterHolders(db).filter((c) => player === void 0 || c.player === player);
+	const characters = characterHolders(db).filter((c) => c.player === browser);
 	const types = new Map(db.select({
 		handle: entity.handle,
 		type: entity.type
@@ -5157,13 +5239,14 @@ function closeSession(db, { summary, threads, session: number, at }) {
 	if (!target) throw number === void 0 ? new ToolError("no_open_session", "No Session is open", "Call sessions to see which Sessions exist") : new ToolError("unknown_session", `There is no Session ${number}`, "Call sessions for the Session numbers");
 	if (target.closedAt !== null) throw new ToolError("session_closed", `Session ${target.number} is already closed; summaries are not rewritten`, "Fix anything wrong in play through the ordinary tools");
 	const written = hasNarration(db, target.id);
+	const live = target.id === currentSession(db)?.id;
 	db.update(session).set({
 		closedAt: at,
 		summary: written ? summary : null,
 		summaryAudience: written ? partyAudience(db) : null,
 		threads: written ? threads : null
 	}).where(eq(session.id, target.id)).run();
-	lapseClaims(db);
+	if (live) lapseClaims(db);
 	return written ? {
 		session: target.number,
 		summarised: true
@@ -5202,8 +5285,8 @@ function sessionsView(db, last) {
 * The Player's Session history: each closed Session with a summary, newest first. It reads only
 * summaries, which are Player-safe, so it cannot leak.
 */
-function sessionHistory(db, viewer) {
-	const claimed = new Set(claimedBy(db, viewer));
+function sessionHistory(db, browser) {
+	const claimed = new Set(claimedBy(db, browser));
 	return { sessions: db.select().from(session).where(and(isNotNull(session.closedAt), isNotNull(session.summary))).orderBy(desc(session.number)).all().filter((s) => reaches(s.summaryAudience ?? [], claimed)).map((s) => ({
 		number: s.number,
 		startedAt: s.startedAt,
@@ -5579,12 +5662,12 @@ function createCampaignLibrary({ home, live = () => false, now = Date.now, initD
 		record(id) {
 			const db = database(find(id).folder);
 			return {
-				timeline: (viewer) => timeline(db, viewer),
+				timeline: (browser) => timeline(db, browser),
 				/** When the open turn started waiting on the DM, or null. */
 				awaitingSince: () => awaitingNarrationSince(db),
-				journal: (viewer) => journal(db, viewer),
+				journal: (browser) => journal(db, browser),
 				/** The Player's read-only Session history. */
-				sessionHistory: (viewer) => sessionHistory(db, viewer),
+				sessionHistory: (browser) => sessionHistory(db, browser),
 				openSession: (bridge) => openSession(db, now(), bridge),
 				/** The DM's core block. */
 				coreBlock: () => coreBlock({
@@ -5692,6 +5775,6 @@ var library = createCampaignLibrary({
 });
 /** The default root the New Campaign dialog suggests folders under. */
 var campaignRoot = defaultCampaignRoot(env);
-export { partyAudience as $, characterHolders as $t, ABILITY_NAMES as A, CharacterNotFoundError as At, createHitDiceCall as B, currentArc as Bt, DmBusyError as C, advanceClock as Ct, DraftNotFoundError as D, scenePlace as Dt, DmOnlyEditError as E, present as Et, TIERS as F, fieldNames as Ft, damageSequence as G, PLUGIN_NAME as Gt, openCall as H, resolveBeat as Ht, callInput as I, renderLinks as It, sequenceText as J, expectVersion as Jt, rollAll as K, ToolError as Kt, callResultEvent as L, resolveLinks as Lt, CallRefusedError as M, hpState as Mt, DC_BY_TIER as N, lintWorld as Nt, createDmChannels as O, believedName as Ot, PASS as P, createWorld as Pt, nextEventId as Q, parseClock as Qt, cancelPendingCall as R, CurrentArcError as Rt, DeclarationRefusedError as S, SpotlightRefusedError as St, ClaimRefusedError as T, floorsWaited as Tt, saveKey as U, retireArc as Ut, createPendingCall as V, pastArcs as Vt, attackSequence as W, reviseArc as Wt, logActivity as X, writeTool as Xt, currentStamp as Y, readTool as Yt, logEvent as Z, formatClock as Zt, closeSession as _, setConcentration as _t, CampaignArchivedError as a, orderText as at, sessionsView as b, deathSaveCall as bt, CampaignNotFoundError as c, startCombat as ct, BeginRefusedError as d, combatant as dt, characterRefs as en, setAwaitingNarration as et, SeedLockedError as f, incapacitates as ft, addConversationLine as g, concentrate as gt, refuseLockedSeed as h, setConditions as ht, sessions as i, nextTurn as it, CallClosedError as j, CharacterValidationError as jt, playSheets as k, loadWizardRules as kt, NotACampaignFolderError as l, applyDamage as lt, creationStage as m, saveBonus as mt, library as n, combatState as nt, CampaignExistsError as o, refuseDuringCombat as ot, StartOverRefusedError as p, mustAct as pt, saveSequence as q, creationTool as qt, live as r, endCombat as rt, CampaignMissingError as s, spendTurnResource as st, campaignRoot as t, SESSION_LIVE_MESSAGE as tn, addCombatants as tt, SessionLiveError as u, applyHealing as ut, history as v, equippable as vt, returnStrandedDrafts as w, currentMinute as wt, DeclarationNotFoundError as x, ClockBackwardsError as xt, indexNarration as y, isBodyArmor as yt, createCalls as z, createArc as zt };
+export { partyAudience as $, characterHolders as $t, ABILITY_NAMES as A, CharacterNotFoundError as At, createHitDiceCall as B, currentArc as Bt, DmBusyError as C, advanceClock as Ct, DraftNotFoundError as D, scenePlace as Dt, DmOnlyEditError as E, present as Et, TIERS as F, fieldNames as Ft, damageSequence as G, PLUGIN_NAME as Gt, openCall as H, resolveBeat as Ht, callInput as I, renderLinks as It, sequenceText as J, expectVersion as Jt, rollAll as K, ToolError as Kt, callResultEvent as L, resolveLinks as Lt, CallRefusedError as M, hpState as Mt, DC_BY_TIER as N, lintWorld as Nt, createDmChannels as O, believedName as Ot, PASS as P, createWorld as Pt, nextEventId as Q, parseClock as Qt, cancelPendingCall as R, CurrentArcError as Rt, DeclarationRefusedError as S, SpotlightRefusedError as St, ClaimRefusedError as T, floorsWaited as Tt, saveKey as U, retireArc as Ut, createPendingCall as V, pastArcs as Vt, attackSequence as W, reviseArc as Wt, logActivity as X, writeTool as Xt, currentStamp as Y, readTool as Yt, logEvent as Z, formatClock as Zt, closeSession as _, setConcentration as _t, CampaignArchivedError as a, orderText as at, sessionsView as b, deathSaveCall as bt, CampaignNotFoundError as c, startCombat as ct, BeginRefusedError as d, combatant as dt, characterRefs as en, setAwaitingNarration as et, SeedLockedError as f, incapacitates as ft, addConversationLine as g, concentrate as gt, refuseLockedSeed as h, setConditions as ht, sessions as i, nextTurn as it, CallClosedError as j, CharacterValidationError as jt, playSheets as k, loadWizardRules as kt, NotACampaignFolderError as l, applyDamage as lt, creationStage as m, saveBonus as mt, library as n, SESSION_LIVE_MESSAGE as nn, combatState as nt, CampaignExistsError as o, refuseDuringCombat as ot, StartOverRefusedError as p, mustAct as pt, saveSequence as q, creationTool as qt, live as r, endCombat as rt, CampaignMissingError as s, spendTurnResource as st, campaignRoot as t, playerLabels as tn, addCombatants as tt, SessionLiveError as u, applyHealing as ut, history as v, equippable as vt, returnStrandedDrafts as w, currentMinute as wt, DeclarationNotFoundError as x, ClockBackwardsError as xt, indexNarration as y, isBodyArmor as yt, createCalls as z, createArc as zt };
 
 //# sourceMappingURL=campaign.js.map

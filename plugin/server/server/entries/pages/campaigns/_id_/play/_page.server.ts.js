@@ -19,7 +19,7 @@ var load = ({ params, locals }) => {
 		sheets: play.sheets(entry.id, locals.browser),
 		floor: play.openFloor(entry.id, locals.browser),
 		timeline: play.timeline(entry.id, locals.browser),
-		scene: play.scene(entry.id, locals.browser),
+		scene: play.scene(entry.id),
 		journal: play.journal(entry.id, locals.browser),
 		permission: locals.browser === "player" ? permissions.pending(entry.id) : null,
 		attached: sessions.list()
