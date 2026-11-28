@@ -49,11 +49,48 @@ export function joinUrls({
 
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-/** Whether a request's Host header names this machine, i.e. the Host's own browser. */
-export function isLocalHost(host: string | null): boolean {
-  if (!host) return false
+/** The hostname a Host header or URL host names, or undefined when it doesn't parse. */
+function hostnameOf(host: string | null): string | undefined {
+  if (!host) return undefined
   try {
-    return LOCAL_HOSTNAMES.has(new URL(`http://${host}`).hostname)
+    return new URL(`http://${host}`).hostname
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether a Host header names this machine. Anyone can send it, so it never proves the Host. */
+export function isLocalHost(host: string | null): boolean {
+  const name = hostnameOf(host)
+  return name !== undefined && LOCAL_HOSTNAMES.has(name)
+}
+
+/** Whether a peer address is this machine's own loopback (IPv4, IPv6 or IPv4-mapped). */
+export function isLoopback(address: string): boolean {
+  const v4 = address.startsWith('::ffff:') ? address.slice(7) : address
+  return v4.startsWith('127.') || address === '::1'
+}
+
+/**
+ * Whether a request comes from the Host's own browser: it reaches the server over loopback and
+ * addresses it by a local name. A device on the network can send `Host: localhost`, but it can't
+ * connect from loopback.
+ */
+export function isHostRequest(clientAddress: string, host: string | null): boolean {
+  return isLoopback(clientAddress) && isLocalHost(host)
+}
+
+/**
+ * Whether a write's Origin is this site. A Host request accepts any local name on the same port
+ * (`127.0.0.1` for `localhost`); every other request needs an exact match.
+ */
+export function sameOrigin(origin: string, host: string | null, isHost: boolean): boolean {
+  try {
+    const from = new URL(origin)
+    if (from.host === host) return true
+    if (!isHost || !host) return false
+    const to = new URL(`http://${host}`)
+    return LOCAL_HOSTNAMES.has(from.hostname) && from.port === to.port
   } catch {
     return false
   }

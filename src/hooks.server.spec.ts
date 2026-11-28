@@ -12,22 +12,27 @@ async function request(
     host,
     origin,
     cookie,
-    browserCookie
+    browserCookie,
+    client
   }: {
     method?: string
     host?: string
     origin?: string
     cookie?: string
     browserCookie?: string
+    /** The peer address; defaults to loopback for a local URL and a LAN address otherwise. */
+    client?: string
   } = {}
 ) {
   const headers = new Headers()
   headers.set('host', host ?? new URL(url).host)
   if (origin) headers.set('origin', origin)
   const sets: { name: string; value: string; options: Record<string, unknown> }[] = []
-  const locals: { browser?: string } = {}
+  const locals: { browser?: string; isHost?: boolean } = {}
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
   const event = {
     url: new URL(url),
+    getClientAddress: () => client ?? (local ? '127.0.0.1' : '192.168.1.30'),
     request: new Request(url, { method, headers }),
     cookies: {
       get: (name: string) =>
@@ -35,7 +40,7 @@ async function request(
       set: (name: string, value: string, options: Record<string, unknown>) =>
         void sets.push({ name, value, options })
     },
-    locals: locals as { browser?: string }
+    locals
   }
   const response = await handle({
     event: event as never,
@@ -48,7 +53,7 @@ async function request(
 
 let last: {
   sets: { name: string; value: string; options: Record<string, unknown> }[]
-  locals: { browser?: string }
+  locals: { browser?: string; isHost?: boolean }
 }
 
 async function render(cookie: string | undefined) {
@@ -106,6 +111,27 @@ describe('localhost gate', () => {
     expect(res.status).toBe(200)
   })
 
+  it('accepts an Origin that names this machine by another local name', async () => {
+    const res = await request('http://localhost:4777/api/campaigns/x/permission', {
+      method: 'POST',
+      origin: 'http://127.0.0.1:4777'
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('refuses a local Origin on another port', async () => {
+    const res = await request('http://localhost:4777/api/campaigns/x/permission', {
+      method: 'POST',
+      origin: 'http://127.0.0.1:5000'
+    })
+    expect(res.status).toBe(403)
+  })
+
+  it('refuses a device on the network that sends Host: localhost', async () => {
+    const res = await request('http://localhost:4777/campaigns', { client: '192.168.1.30' })
+    expect(res.status).toBe(403)
+  })
+
   it('leaves the token-gated bridge routes to their own check', async () => {
     const res = await request('http://localhost:4777/api/bridge/tools', { host: 'evil.example' })
     expect(res.status).toBe(200)
@@ -120,12 +146,20 @@ describe('browser id', () => {
       event: {
         url: new URL('http://localhost:4777/'),
         request: new Request('http://localhost:4777/', { headers }),
+        getClientAddress: () => '127.0.0.1',
         cookies: { get: () => undefined },
         locals
       } as never,
       resolve: async () => new Response('')
     })
     expect(locals.browser).toBe('player')
+  })
+
+  it('marks a loopback request addressed to localhost as the Host', async () => {
+    await request('http://localhost:4777/')
+    expect(last.locals.isHost).toBe(true)
+    await request('http://[::1]:4777/', { client: '::ffff:127.0.0.1' })
+    expect(last.locals.isHost).toBe(true)
   })
 })
 
@@ -245,6 +279,18 @@ describe('LAN mode', () => {
       expect((await post('192.168.1.20:4777', 'http://192.168.1.20:4777')).status).toBe(200)
       expect((await post('localhost:4777', 'http://localhost:4777')).status).toBe(200)
       expect((await post('192.168.1.20:4777', 'http://evil.example')).status).toBe(403)
+    })
+
+    it('treats a device that sends Host: localhost as a remote browser', async () => {
+      const spoof = { client: '192.168.1.30', host: 'localhost:4777' }
+      await request('http://localhost:4777/campaigns/abc', spoof)
+      expect(last.locals.browser).not.toBe('player')
+      expect(last.locals.isHost).toBe(false)
+      for (const path of ['/api/campaigns/abc/end-session', '/api/campaigns/abc/permission']) {
+        const res = await request(`http://localhost:4777${path}`, { ...spoof, method: 'POST' })
+        expect(res.status, path).toBe(403)
+      }
+      expect((await request('http://localhost:4777/campaigns', spoof)).status).toBe(403)
     })
 
     it('still lets the localhost Host reach the library', async () => {
