@@ -217,7 +217,8 @@ export function openCall(
             }
             return {
               characterId: who.id,
-              // Until a pending part follows its Character (not the browser), an unclaimed one is the Host's.
+              // Who answers is decided then, by the Character's Claim (`ownerOf`); this is a
+              // placeholder until a browser rolls it.
               player: who.controllingPlayer ?? SOLO_PLAYER,
               skill: check.skill ?? null,
               save: check.save ?? null,
@@ -247,7 +248,7 @@ function attachPending(
     .select({ id: character.id, name: character.name })
     .from(callPart)
     .innerJoin(character, eq(character.id, callPart.characterId))
-    .where(and(eq(callPart.callId, id)))
+    .where(eq(callPart.callId, id))
     .all()
   for (const who of asked) requireInAudience(who, audience)
   const attached = db
@@ -669,7 +670,9 @@ export function createCalls(db: Database, now: () => number = Date.now) {
         .set({
           ...values,
           answeredAt: finished ? at : null,
-          ...(player === null && { rolledByCode: true })
+          // A Character's part is credited to whoever Claims it now, who may not have held it when
+          // the Call opened.
+          ...(player === null ? { rolledByCode: true } : { player })
         })
         .where(eq(callPart.id, partId))
         .run()

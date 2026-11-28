@@ -502,5 +502,7 @@ describe('a Call across browsers', () => {
 
     expect(heard).toHaveLength(1)
     expect(heard[0].content).not.toContain('unclaimed')
+    // The result names the browser that rolled, not the one holding Bram when the Call opened.
+    expect(heard[0].meta?.players).toBe('Host · Player of Wren,Player of Bram')
   })
 })
