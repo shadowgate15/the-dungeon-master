@@ -943,10 +943,22 @@ describe('runSpec', () => {
       ])
     })
     it('launches every ready ticket at once and merges them one at a time, in the order their implementers finished', async () => {
-      const implementerDelay: Record<number, number> = { 1: 10, 2: 20, 3: 1, 4: 25, 5: 5 }
-      const { events, run } = timed((session) =>
+      const implementerDelay: Record<number, number> = { 1: 60, 2: 90, 3: 10, 4: 120, 5: 30 }
+      const { events, run: timedRun } = timed((session) =>
         session.role === 'merger' ? 15 : implementerDelay[ticketOf(session)]
       )
+      // Implementers launch one by one, so hold each until all five are up: the finish order then
+      // follows the delays alone, not how long a slow machine took to launch the rest.
+      let started = 0
+      let allStarted = () => {}
+      const gate = new Promise<void>((resolve) => (allStarted = resolve))
+      const run: Behave = async (session, fake) => {
+        if (session.role === 'implementer') {
+          if (++started === 5) allStarted()
+          await gate
+        }
+        return timedRun(session, fake)
+      }
       const { ports } = portsFor(
         [1, 2, 3, 4, 5].map((n) => ticket(n)),
         run

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import { lanAccess } from '../lan-access'
 import { NotACampaignFolderError, type CampaignLibrary } from '../campaign/library'
 import type { ToolHost } from '../tools/host'
 import type { Play } from '../play/play'
@@ -20,6 +21,8 @@ type Options = {
   play: Play
   permissions: Permissions
   token: string
+  /** Called once `dm` records the LAN Campaign, so the join URLs can point at it. */
+  onLanCampaign?: () => void
 }
 
 const json = (body: unknown, status = 200) =>
@@ -79,7 +82,9 @@ const SESSION_LIVE = {
  * - `GET  events?campaign=<folder>`: the Campaign's channel events as SSE; holding it open
  *   attaches the bridge's session (`x-dm-session`). A second session is refused (409).
  * - `POST register` with `{folder}`: registers a Campaign folder (the launcher), answering
- *   `{id, name, attached}`.
+ *   `{id, name, attached}`, and records it as the LAN Campaign.
+ * - `GET  status`: the names of every Campaign with a DM attached, as `{attached}`, so the
+ *   launcher can refuse a restart that would cut one off.
  * - `POST stop-check` with `{campaign, again}`: whether the Stop hook refuses to end the DM's turn,
  *   as `{block, reason}`.
  * - `GET  core-block?campaign=<folder>`: the DM's core block, as `{text}`, after compaction.
@@ -95,7 +100,8 @@ export function createBridgeApi({
   sessions,
   permissions,
   play,
-  token
+  token,
+  onLanCampaign
 }: Options) {
   return async function handle(request: Request): Promise<Response> {
     if (!authorized(request, token)) return json({ error: 'bad token' }, 401)
@@ -103,6 +109,12 @@ export function createBridgeApi({
     const route = url.pathname.slice(BRIDGE_API.length + 1)
 
     if (route === 'tools' && request.method === 'GET') return json({ tools: host.list() })
+
+    // A restart cuts every attached DM off, so the launcher asks first.
+    if (route === 'status' && request.method === 'GET') {
+      const names = new Map(library.list().map((c) => [c.id, c.name]))
+      return json({ attached: sessions.list().map((id) => names.get(id) ?? id) })
+    }
 
     if (route === 'call' && request.method === 'POST') {
       const {
@@ -183,6 +195,9 @@ export function createBridgeApi({
       if (!folder) return json({ error: 'folder is required' }, 400)
       try {
         const { id, name } = library.register(folder)
+        // The Campaign `dm` launched a session in is the one a remote browser reaches.
+        lanAccess.set({ campaign: id })
+        onLanCampaign?.()
         return json({ id, name, attached: sessions.attached(id) })
       } catch (e) {
         if (e instanceof NotACampaignFolderError) return json({ error: e.message }, 404)

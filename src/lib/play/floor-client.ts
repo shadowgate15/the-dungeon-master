@@ -29,14 +29,14 @@ export async function refusal(res: Response, fallback: string): Promise<PlayRequ
   return new PlayRequestError(body.error ?? fallback)
 }
 
-const campaignPath = (campaign: string, path: string) =>
+export const campaignPath = (campaign: string, path: string) =>
   `/api/campaigns/${encodeURIComponent(campaign)}/${path}`
 
 /**
  * A query of one Campaign read the play console shows, starting from the server-rendered value;
  * live updates invalidate its key to keep it fresh.
  */
-function campaignQuery<T>(
+export function campaignQuery<T>(
   key: (campaign: string) => readonly unknown[],
   path: string,
   failure: string,
@@ -176,6 +176,12 @@ export function floorActions(campaign: () => string) {
     async done(): Promise<void> {
       await call(campaignPath(campaign(), 'floor/done'), {
         method: 'POST'
+      })
+    },
+    /** Not done yet: takes Done back until the Floor closes. */
+    async undone(): Promise<void> {
+      await call(campaignPath(campaign(), 'floor/done'), {
+        method: 'DELETE'
       })
     }
   }

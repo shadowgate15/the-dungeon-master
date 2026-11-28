@@ -35,7 +35,7 @@
   {#each call.parts as part (part.id)}
     <div
       role="group"
-      aria-label={part.character ?? part.player}
+      aria-label={part.character ?? (part.own ? 'You' : 'Another Player')}
       class="flex flex-wrap items-center gap-2"
     >
       {#if call.kind !== 'question' && call.kind !== 'hit_dice'}

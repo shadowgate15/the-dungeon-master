@@ -1,3 +1,5 @@
+import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -44,7 +46,7 @@ describe('change notices', () => {
     play.openSession(campaignId)
     library.saveSeed(campaignId, COMPLETE_SEED as never)
 
-    play.done(campaignId)
+    play.done(campaignId, SOLO_PLAYER)
 
     expect(heard).toHaveLength(1)
     expect(heard[0].content).toContain('Changed outside the DM:')
@@ -55,10 +57,10 @@ describe('change notices', () => {
     addCharacter(library, campaignId, fighterDraft('Wren'))
     play.openSession(campaignId)
     library.saveSeed(campaignId, COMPLETE_SEED as never)
-    play.done(campaignId)
+    play.done(campaignId, SOLO_PLAYER)
     createToolHost({ library, tools: gameTools }).call(folder, 'narrate', { text: 'Dust.' })
 
-    play.done(campaignId)
+    play.done(campaignId, SOLO_PLAYER)
 
     expect(heard).toHaveLength(2)
     expect(heard[1].content).not.toContain('Changed outside the DM')
@@ -69,9 +71,9 @@ describe('change notices', () => {
     play.openSession(campaignId)
     library
       .party(campaignId)
-      .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Wry.' })
+      .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Wry.' }, AS_DM)
 
-    play.done(campaignId)
+    play.done(campaignId, SOLO_PLAYER)
 
     expect(heard[0].content).toMatch(/^- char:wren v2: the Player edited Wren$/m)
     expect(heard[0].content).toContain('Party:\n- Wren (char:wren): HP 12/12')
@@ -83,7 +85,7 @@ describe('change notices', () => {
     library.saveSeed(campaignId, COMPLETE_SEED as never)
     play.openSession(campaignId)
 
-    play.done(campaignId)
+    play.done(campaignId, SOLO_PLAYER)
 
     expect(heard[0].content).not.toContain('Changed outside the DM')
   })
@@ -94,7 +96,7 @@ describe('changed since last Session', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
     play.openSession(campaignId)
     attached = false
-    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' })
+    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' }, AS_DM)
 
     attached = true
     const opening = play.sessionStart(campaignId)
@@ -107,13 +109,13 @@ describe('changed since last Session', () => {
   it('tells the DM once: a later opening and the next channel event leave it out', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
     attached = false
-    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' })
+    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' }, AS_DM)
     attached = true
     play.sessionStart(campaignId)
     play.openSession(campaignId)
 
     expect(play.sessionStart(campaignId)).not.toContain('Changed since last Session')
-    play.done(campaignId)
+    play.done(campaignId, SOLO_PLAYER)
     expect(heard[0].content).not.toContain('Changed')
   })
 
@@ -123,7 +125,7 @@ describe('changed since last Session', () => {
 
   it('asks for a Floor still awaiting Narration to be answered after the recap', () => {
     addCharacter(library, campaignId, fighterDraft('Wren'))
-    play.done(campaignId)
+    play.done(campaignId, SOLO_PLAYER)
 
     expect(play.sessionStart(campaignId)).toMatch(/awaits Narration.*after the recap/)
   })

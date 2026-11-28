@@ -1,3 +1,5 @@
+import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -77,7 +79,7 @@ function addGoblin(name: string): string {
   return handle
 }
 
-const timeline = () => play.timeline(campaignId)
+const timeline = () => play.timeline(campaignId, SOLO_PLAYER)
 const openCall = () => timeline().call!
 
 describe('a Character attack', () => {
@@ -102,17 +104,21 @@ describe('a Character attack', () => {
     })
 
     load([20, 15])
-    play.roll(campaignId, id, part.id)
+    play.roll(campaignId, id, part.id, SOLO_PLAYER)
     expect(heard).toEqual([])
     expect(openCall().parts[0]).toMatchObject({ answered: false, next: 'damage' })
 
     load([8, 5])
-    play.roll(campaignId, id, part.id)
+    play.roll(campaignId, id, part.id, SOLO_PLAYER)
 
     expect(heard).toHaveLength(1)
-    expect(heard[0].meta).toEqual({ kind: 'call_result', call_id: id, players: 'player' })
+    expect(heard[0].meta).toEqual({
+      kind: 'call_result',
+      call_id: id,
+      players: 'Host · Player of Wren'
+    })
     expect(heard[0].content).toBe(
-      `[Wren · player] Crossbow, light attack on Grik (${grik}): d20 15 + 4 = 19 vs AC 15 → hit; damage 1d8+2: 5 + 2 = 7 piercing → Grik 0/7 HP (down); Grik dies`
+      `[Wren · Host · Player of Wren] Crossbow, light attack on Grik (${grik}): d20 15 + 4 = 19 vs AC 15 → hit; damage 1d8+2: 5 + 2 = 7 piercing → Grik 0/7 HP (down); Grik dies`
     )
     expect(timeline().call).toBeNull()
     expect(timeline().awaitingSince).toEqual(expect.any(Number))
@@ -150,9 +156,9 @@ describe('a Character attack', () => {
     const part = openCall().parts[0]
 
     load([20, 20])
-    play.roll(campaignId, id, part.id)
+    play.roll(campaignId, id, part.id, SOLO_PLAYER)
     load([8, 1], [8, 1])
-    play.roll(campaignId, id, part.id)
+    play.roll(campaignId, id, part.id, SOLO_PLAYER)
 
     const rolls = timeline().entries.filter((e) => e.type === 'roll')
     expect(rolls.map((r) => r.type === 'roll' && r.outcome)).toEqual(['critical hit', null])
@@ -171,7 +177,7 @@ describe('a Character attack', () => {
     ok('narrate', { text: 'Wren fires.', call: id })
 
     load([20, 3])
-    play.roll(campaignId, id, openCall().parts[0].id)
+    play.roll(campaignId, id, openCall().parts[0].id, SOLO_PLAYER)
 
     expect(heard).toHaveLength(1)
     expect(heard[0].content).toContain('d20 3 + 4 = 7 vs AC 15 → miss')
@@ -208,7 +214,10 @@ describe('an NPC attack', () => {
       'Scimitar attack on Wren (char:wren): d20 14 + 4 = 18 vs AC 12 → hit; damage 1d6+2: 4 + 2 = 6 slashing → Wren 6/12 HP (bloodied)'
     )
     expect(result.targets).toEqual([{ handle: 'char:wren', hp: 6 }])
-    expect(playSheets(library.party(campaignId))[0].hp).toMatchObject({ current: 6, max: 12 })
+    expect(playSheets(library.party(campaignId), AS_DM)[0].hp).toMatchObject({
+      current: 6,
+      max: 12
+    })
     expect(timeline().entries.filter((e) => e.type === 'roll')).toEqual([
       expect.objectContaining({
         character: 'Grik',
@@ -292,7 +301,7 @@ describe('the Stop hook', () => {
 /** Ilyra: a High Elf Wizard (spell attack +5, save DC 13, two 1st-level slots). */
 const addIlyra = () => addCharacter(library, campaignId, wizardDraft('Ilyra'))
 const slots = () =>
-  playSheets(library.party(campaignId)).find((s) => s.name === 'Ilyra')!.spellSlots
+  playSheets(library.party(campaignId), AS_DM).find((s) => s.name === 'Ilyra')!.spellSlots
 
 describe('cast', () => {
   it('refuses a spell the caster does not know', () => {
@@ -347,12 +356,12 @@ describe('cast', () => {
     expect(part).toMatchObject({ character: 'Ilyra', label: 'Fire Bolt attack', next: 'to hit' })
 
     load([20, 12])
-    play.roll(campaignId, id, part.id)
+    play.roll(campaignId, id, part.id, SOLO_PLAYER)
     load([10, 6])
-    play.roll(campaignId, id, part.id)
+    play.roll(campaignId, id, part.id, SOLO_PLAYER)
 
     expect(heard[0].content).toBe(
-      `[Ilyra · player] Fire Bolt attack on Grik (${grik}): d20 12 + 5 = 17 vs AC 15 → hit; damage 1d10: 6 = 6 fire → Grik 1/7 HP (near death)`
+      `[Ilyra · Host · Player of Ilyra] Fire Bolt attack on Grik (${grik}): d20 12 + 5 = 17 vs AC 15 → hit; damage 1d10: 6 = 6 fire → Grik 1/7 HP (near death)`
     )
     expect(slots()).toEqual([{ level: 1, max: 2, spent: 0 }])
   })
@@ -410,12 +419,12 @@ describe('force_save', () => {
     expect(JSON.stringify(openCall())).not.toMatch(/\b13\b|\bdc\b/i)
 
     load([20, 5])
-    play.roll(campaignId, forced.pending_call, part.id)
+    play.roll(campaignId, forced.pending_call, part.id, SOLO_PLAYER)
 
     expect(heard[0].content).toBe(
-      '[Wren · player] Dexterity save (char:wren): d20 5 + 2 = 7 vs DC 13 → failure; takes 6 fire, is prone → Wren 6/12 HP (bloodied)'
+      '[Wren · Host · Player of Wren] Dexterity save (char:wren): d20 5 + 2 = 7 vs DC 13 → failure; takes 6 fire, is prone → Wren 6/12 HP (bloodied)'
     )
-    const wren = playSheets(library.party(campaignId))[0]
+    const wren = playSheets(library.party(campaignId), AS_DM)[0]
     expect(wren.hp).toMatchObject({ current: 6 })
     expect(wren.conditions).toContain('prone')
   })
@@ -450,7 +459,8 @@ describe('force_save', () => {
   })
 })
 
-const sheet = (name: string) => playSheets(library.party(campaignId)).find((s) => s.name === name)!
+const sheet = (name: string) =>
+  playSheets(library.party(campaignId), AS_DM).find((s) => s.name === name)!
 
 describe('the primitives', () => {
   it('roll: rolls an expression for the DM alone, a d20 with advantage', () => {
@@ -586,12 +596,12 @@ describe('what the Player sees', () => {
     const seen = () => JSON.stringify(timeline())
     const hidden = /\bAC\b|\bDC\b|\b15\b|\b17\b|\/ ?7\b|"hp"|"max"/
     expect(seen()).not.toMatch(hidden)
-    expect(JSON.stringify(playSheets(library.party(campaignId)))).not.toContain('Grik')
+    expect(JSON.stringify(playSheets(library.party(campaignId), AS_DM))).not.toContain('Grik')
 
     load([20, 16])
-    play.roll(campaignId, id, openCall().parts[0].id)
+    play.roll(campaignId, id, openCall().parts[0].id, SOLO_PLAYER)
     load([8, 2])
-    play.roll(campaignId, id, openCall().parts[0].id)
+    play.roll(campaignId, id, openCall().parts[0].id, SOLO_PLAYER)
 
     expect(seen()).not.toMatch(hidden)
     expect(seen()).toContain('"state":"bloodied"')

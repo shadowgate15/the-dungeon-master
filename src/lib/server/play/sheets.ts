@@ -3,7 +3,7 @@ import { buildSummary, detailToSummaryData } from '#lib/character/summary.ts'
 import type { PlaySheet } from '#lib/play/sheet.ts'
 import { ABILITY_KEYS } from '#lib/rules/derive-stats.ts'
 import { characterAc } from '../character/armor'
-import type { Party } from '../character/party'
+import { AS_DM, type Party, type Writer } from '../character/party'
 import type { CharacterDetail } from '../character/service'
 import { loadWizardRules } from '../character/wizard-rules'
 
@@ -77,12 +77,16 @@ function toPlaySheet(c: CharacterDetail, levelUp: PlaySheet['levelUp']): PlayShe
   }
 }
 
-/** The play sheet of every saved Character in the Party, oldest first. */
-export function playSheets(party: Party): PlaySheet[] {
+/**
+ * The play sheets of the saved Characters `browser` Claims, oldest first; `AS_DM` reads the whole
+ * Party.
+ */
+export function playSheets(party: Party, browser: Writer): PlaySheet[] {
   return party
     .list()
     .flatMap((m) =>
-      m.kind === 'character'
+      m.kind === 'character' &&
+      (browser === AS_DM || party.character(m.id).character.controllingPlayer === browser)
         ? [toPlaySheet(party.character(m.id).character, party.levelUpOffer(m.id))]
         : []
     )

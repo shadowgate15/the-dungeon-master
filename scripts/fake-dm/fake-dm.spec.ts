@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SOLO_PLAYER } from '../../src/lib/character/enums'
+import { addCharacter, fighterDraft } from '../../src/lib/server/character/test-characters'
 import { tempDir } from '../../src/testing/temp-dir'
 import { startTestGameServer, type TestGameServer } from '../../src/testing/game-server'
 
@@ -20,7 +22,9 @@ beforeEach(async () => {
   home = path.join(tmp, 'home')
   server = await startTestGameServer({ home })
   folder = path.join(tmp, 'ember-road')
-  server.library.create({ name: 'Ember Road', folder })
+  const { id } = server.library.create({ name: 'Ember Road', folder })
+  // The Host Claims Wren, so its Timeline shows the Narration.
+  addCharacter(server.library, id, fighterDraft('Wren'))
 })
 
 afterEach(async () => {
@@ -62,7 +66,7 @@ describe('pnpm fake-dm', () => {
     expect(run).toMatchObject({ code: 0 })
     expect(server.requests()).toContain('POST /api/bridge/call')
     const campaign = server.library.list().find((c) => c.name === 'Ember Road')!
-    expect(server.play.timeline(campaign.id).entries).toContainEqual(
+    expect(server.play.timeline(campaign.id, SOLO_PLAYER).entries).toContainEqual(
       expect.objectContaining({ type: 'narration', text: 'Rain drums on the inn roof.' })
     )
   })

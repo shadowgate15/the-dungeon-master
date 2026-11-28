@@ -53,7 +53,7 @@ test('a play turn: a Declaration, Done, and the DM’s Narration', async ({ page
   dm.script({
     on: 'floor',
     run: async (event) => {
-      expect(event.content).toBe('[d1 Wren · player] I pick the lock.')
+      expect(event.content).toBe('[d1 Wren · Host · Player of Wren] I pick the lock.')
       await dm!.call('seed')
       await held
       await dm!.call('narrate', { text: 'The lock clicks open.' })
@@ -92,7 +92,7 @@ test('a two-Character Floor arrives as one event and gets one Narration', async 
     on: 'floor',
     run: async (event) => {
       expect(event.content).toBe(
-        '[d1 Wren · player] I pick the lock.\n[d2 Bram · player] I watch the street.'
+        '[d1 Wren · Host · Player of Wren & Bram] I pick the lock.\n[d2 Bram · Host · Player of Wren & Bram] I watch the street.'
       )
       const npc = await dm!.call('establish', { type: 'npc', name: 'Old Tam' })
       await dm!.call('reveal', { of: npc.payload.handle, holders: ['char:wren'] })
@@ -148,7 +148,7 @@ test('a Check Call: Declaration, Done, the roll clicked in the browser, and Narr
       on: 'call_result',
       run: async (event) => {
         expect(event.content).toMatch(
-          /^\[Wren · player\] Sleight of Hand check: d20 \d+ [+-] \d+ = \d+ vs DC 20 \(hard\) → (success|failure)$/
+          /^\[Wren · Host · Player of Wren\] Sleight of Hand check: d20 \d+ [+-] \d+ = \d+ vs DC 20 \(hard\) → (success|failure)$/
         )
         await dm!.call('narrate', { text: 'The tumblers fall into place.' })
       }
@@ -213,7 +213,7 @@ test('an attack: the DM attacks with Wren, the Player rolls to hit and damage, a
       on: 'call_result',
       run: async (event) => {
         expect(event.content).toMatch(
-          /^\[Wren · player\] Crossbow, light attack on Grik \(npc:[^)]+\): d20 \d+ \+ 4 = \d+ vs AC 15 → (hit|critical hit|miss)/
+          /^\[Wren · Host · Player of Wren\] Crossbow, light attack on Grik \(npc:[^)]+\): d20 \d+ \+ 4 = \d+ vs AC 15 → (hit|critical hit|miss)/
         )
         await dm!.call('narrate', { text: 'The bolt flies.' })
       }

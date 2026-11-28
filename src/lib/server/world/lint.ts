@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm'
-import { belief, entity, event, fact, pageRevision } from '../db/schema'
+import { sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm'
+import { belief, entity, event, fact, floor, pageRevision } from '../db/schema'
 import { characterHolders } from '../knowledge/holders'
 import type { ToolContext } from '../tools/contract'
 import { linkTargets, renderLinks } from './links'
@@ -25,6 +26,12 @@ export type LintFinding =
     }
   /** A Page linking to an Entity that is retired (not merged: merged links follow the survivor). */
   | { kind: 'retired_link'; handle: string; retired: Named & { reason: string | null } }
+  /**
+   * A hint, never a refusal: a Reveal since the last lint reached a Character outside the
+   * Audience of the Narration before it. Fine for a Reveal the Player will learn another way;
+   * a passed note's content should reach only its Audience (ADR 0008).
+   */
+  | { kind: 'reveal_outside_audience'; holder: string; belief: number }
 
 /** Where an Entity's links live: its Page and its current Facts. */
 type Text = { handle: string; in: 'page' | number; text: string }
@@ -128,7 +135,7 @@ export function lintWorld(ctx: ToolContext) {
       }
     }
   }
-  findings.push(...retiredFactBeliefs(ctx))
+  findings.push(...retiredFactBeliefs(ctx), ...revealsOutsideAudience(ctx))
   return { findings, pages: changedPages(ctx, live, all) }
 }
 
@@ -186,6 +193,64 @@ function pageText({ db }: ToolContext, handle: string): string | undefined {
     .where(eq(pageRevision.handle, handle))
     .orderBy(desc(pageRevision.id))
     .get()?.text
+}
+
+/**
+ * Reveals since the last lint whose new Beliefs belong to a Character no Narration of the
+ * Reveal's turn reached. Reveals keep their default Holders (ADR 0007); this only reads.
+ */
+function revealsOutsideAudience({ db }: ToolContext): LintFinding[] {
+  const since = lastLint(db)?.id ?? 0
+  const characters = new Map(characterHolders(db).map((c) => [c.id, c.handle]))
+  const reveals = db
+    .select()
+    .from(event)
+    .where(and(eq(event.kind, 'beliefs_revealed'), gt(event.id, since)))
+    .orderBy(asc(event.id))
+    .all()
+  const findings: LintFinding[] = []
+  const closes = db
+    .select({ at: floor.closedAt })
+    .from(floor)
+    .where(eq(floor.state, 'closed'))
+    .all()
+    .map((f) => f.at!)
+  for (const reveal of reveals) {
+    // The Reveal's turn runs from the last closed Floor before it to the next one, so a Narration
+    // after the Reveal counts and the previous turn's doesn't.
+    const start = Math.max(-Infinity, ...closes.filter((at) => at <= reveal.createdAt))
+    const end = Math.min(Infinity, ...closes.filter((at) => at > reveal.createdAt))
+    const narrations = db
+      .select({ audience: event.audience, at: event.createdAt })
+      .from(event)
+      .where(
+        and(
+          eq(event.kind, 'narration'),
+          sql`coalesce(json_extract(${event.data}, '$.recap'), 0) = 0`
+        )
+      )
+      .all()
+      .filter((n) => n.at >= start && n.at < end)
+    if (!narrations.length) continue
+    const reached = new Set(narrations.flatMap((n) => n.audience))
+    const ids = Array.isArray(reveal.data?.beliefs) ? (reveal.data.beliefs as number[]) : []
+    if (!ids.length) continue
+    const rows = db
+      .select({ id: belief.id, holder: belief.holderCharacter })
+      .from(belief)
+      .where(inArray(belief.id, ids))
+      .orderBy(asc(belief.id))
+      .all()
+    for (const row of rows) {
+      if (row.holder === null || reached.has(row.holder)) continue
+      findings.push({
+        kind: 'reveal_outside_audience',
+        holder: characters.get(row.holder) ?? '?',
+        belief: row.id
+      })
+    }
+  }
+  return findings
 }
 
 function retiredFactBeliefs({ db }: ToolContext): LintFinding[] {

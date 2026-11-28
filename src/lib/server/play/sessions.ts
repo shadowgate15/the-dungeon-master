@@ -3,7 +3,7 @@ import type { SessionHistory } from '#lib/play/sessions.ts'
 import type { Queryable } from '../db/connect'
 import { event, session } from '../db/schema'
 import { ToolError } from '../tools/contract'
-import { currentSession, hasNarration } from './log'
+import { claimedBy, currentSession, hasNarration, lapseClaims, partyAudience, reaches } from './log'
 
 type SessionRow = typeof session.$inferSelect
 
@@ -62,14 +62,18 @@ export function closeSession(
     )
   }
   const written = hasNarration(db, target.id)
+  const live = target.id === currentSession(db)?.id
   db.update(session)
     .set({
       closedAt: at,
       summary: written ? summary : null,
+      summaryAudience: written ? partyAudience(db) : null,
       threads: written ? threads : null
     })
     .where(eq(session.id, target.id))
     .run()
+  // Claims belong to the live Session; a catch-up close of an older one leaves them alone.
+  if (live) lapseClaims(db)
   return written
     ? { session: target.number, summarised: true }
     : {
@@ -131,7 +135,8 @@ export function sessionsView(db: Queryable, last?: number) {
  * The Player's Session history: each closed Session with a summary, newest first. It reads only
  * summaries, which are Player-safe, so it cannot leak.
  */
-export function sessionHistory(db: Queryable): SessionHistory {
+export function sessionHistory(db: Queryable, browser: string): SessionHistory {
+  const claimed = new Set(claimedBy(db, browser))
   return {
     sessions: db
       .select()
@@ -139,6 +144,7 @@ export function sessionHistory(db: Queryable): SessionHistory {
       .where(and(isNotNull(session.closedAt), isNotNull(session.summary)))
       .orderBy(desc(session.number))
       .all()
+      .filter((s) => reaches(s.summaryAudience ?? [], claimed))
       .map((s) => ({
         number: s.number,
         startedAt: s.startedAt,

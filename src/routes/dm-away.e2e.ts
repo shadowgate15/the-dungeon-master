@@ -116,6 +116,12 @@ test('a turn the DM left mid-way is answered after the recap at the next opening
   expect(context).toContain('A turn awaits Narration')
   dm = await startFakeDm({ folder, home: E2E_HOME })
   await expect(page.getByText('DM at the table')).toBeVisible()
+  // The Session's close lapsed Wren's Claim, so the browser takes a seat again.
+  const seat = page.getByRole('dialog', { name: 'Take a seat' })
+  dm.script({ on: 'claims' })
+  await seat.getByRole('button', { name: 'Claim' }).click()
+  await seat.getByRole('button', { name: 'Sit down' }).click()
+  await expect(seat).toBeHidden()
   await expect(page.getByRole('progressbar', { name: 'The DM is working' })).toBeVisible()
   await dm.call('narrate', {
     text: 'Last time, Wren knelt at the harbour office door.',

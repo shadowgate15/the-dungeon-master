@@ -1,3 +1,5 @@
+import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -49,7 +51,7 @@ describe('creation_state', () => {
 
   it('is party_empty once the Seed is complete but no Character is saved', () => {
     library.saveSeed(campaignId, completeSeed)
-    library.party(campaignId).startDraft()
+    library.party(campaignId).startDraft({ player: SOLO_PLAYER })
     expect(call('creation_state').payload).toMatchObject({
       state: 'party_empty',
       missing: [],
@@ -75,7 +77,7 @@ describe('creation_state', () => {
   it('logs nothing and adds no DM-activity line', () => {
     call('creation_state')
     expect(host.events(folder)).toEqual([])
-    expect(library.record(campaignId).timeline().entries).toEqual([])
+    expect(library.record(campaignId).timeline('player').entries).toEqual([])
   })
 })
 
@@ -117,7 +119,7 @@ describe('set_seed', () => {
   it('keeps creation out of the Event log and the timeline', () => {
     call('set_seed', { version: 1, premise: 'Escort a relic.' })
     expect(host.events(folder)).toEqual([])
-    expect(library.record(campaignId).timeline().entries).toEqual([])
+    expect(library.record(campaignId).timeline('player').entries).toEqual([])
     expect(pushed).not.toContainEqual({ type: 'timeline', campaign: campaignId })
   })
 })
@@ -126,8 +128,12 @@ describe('Character draft tools', () => {
   /** A stored draft with the Player's own Concept answers; returns its handle. */
   function startDraft(patch: Partial<CharacterDraft> = {}) {
     const party = library.party(campaignId)
-    const { id } = party.startDraft()
-    party.writeDraft(id, { draft: { ...emptyDraft(), name: 'Wren', ...patch }, step: 'concept' })
+    const { id } = party.startDraft({ player: SOLO_PLAYER })
+    party.writeDraft(
+      id,
+      { draft: { ...emptyDraft(), name: 'Wren', ...patch }, step: 'concept' },
+      AS_DM
+    )
     return { id, handle: `draft:${id}` }
   }
 
@@ -223,13 +229,17 @@ describe('Character draft tools', () => {
     })
 
     // The open wizard writes the draft back unchanged: the marks and the version stay.
-    party.writeDraft(id, { draft: stored.draft, step: 'concept' })
+    party.writeDraft(id, { draft: stored.draft, step: 'concept' }, AS_DM)
     expect(party.draft(id)).toMatchObject({
       version: stored.version,
       dmFields: ['race', 'backstory']
     })
 
-    party.writeDraft(id, { draft: { ...stored.draft, backstory: 'Mine now.' }, step: 'concept' })
+    party.writeDraft(
+      id,
+      { draft: { ...stored.draft, backstory: 'Mine now.' }, step: 'concept' },
+      AS_DM
+    )
     expect(party.draft(id)).toMatchObject({ version: stored.version + 1, dmFields: ['race'] })
   })
 

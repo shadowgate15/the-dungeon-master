@@ -49,7 +49,7 @@ test('the DM answers in the pane and fills a Seed field, marked ✎ DM', async (
   dm.script({
     on: 'conversation',
     run: async (event) => {
-      expect(event.content).toBe('Give me a premise?')
+      expect(event.content).toBe('[Host] Give me a premise?')
       const { version } = (await dm!.call('seed')).payload
       const set = await dm!.call('set_seed', {
         version,

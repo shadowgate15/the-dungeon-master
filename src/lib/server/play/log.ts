@@ -1,11 +1,11 @@
 import { handleKind } from '#lib/world/entity-types.ts'
 import { believedName, UNKNOWN_NPC } from '../knowledge/player-names'
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, ne, sql } from 'drizzle-orm'
 import type { HpState } from '#lib/play/hp-state.ts'
 import type { RollOutcome, Timeline, TimelineEntry } from '#lib/play/timeline.ts'
 import type { Queryable } from '../db/connect'
 import type { Stamp } from '../tools/contract'
-import { activityLine, campaign, event, session } from '../db/schema'
+import { activityLine, campaign, character, event, session } from '../db/schema'
 import { openCallView } from './calls'
 import { currentMinute } from './scene'
 
@@ -19,7 +19,41 @@ export type NewEvent = {
   summary: string
   data?: Record<string, unknown> | null
   dmOnly?: boolean
+  /** Who can see it; defaults to the Party's Characters now (ADR 0008). */
+  audience?: string[]
 }
+
+/**
+ * The default Audience: the Party now, every Character that has not departed, in the order they
+ * joined (ADR 0008). A departed Character who Rejoins never hears what was said meanwhile.
+ */
+export function partyAudience(db: Queryable): string[] {
+  return db
+    .select({ id: character.id })
+    .from(character)
+    .where(ne(character.status, 'departed'))
+    .orderBy(sql`rowid`)
+    .all()
+    .map((c) => c.id)
+}
+
+/** The ids of the Characters `browser` holds a Claim on: what it may see (ADR 0008). */
+export function claimedBy(db: Queryable, browser: string): string[] {
+  return db
+    .select({ id: character.id })
+    .from(character)
+    .where(eq(character.controllingPlayer, browser))
+    .all()
+    .map((c) => c.id)
+}
+
+/**
+ * Whether an Audience reaches at least one of a browser's Claimed Characters. An empty Audience
+ * was written before the Party had any Character, so it reaches every browser with a Claim; a
+ * browser with none sees nothing.
+ */
+export const reaches = (audience: readonly string[], claimed: ReadonlySet<string>) =>
+  claimed.size > 0 && (audience.length === 0 || audience.some((id) => claimed.has(id)))
 
 /**
  * The Campaign's current stamp: the open Session (null offline) and the Campaign clock's minute.
@@ -80,6 +114,7 @@ export function logEvent(
       summary: entry.summary,
       data: entry.data ?? null,
       dmOnly: entry.dmOnly ?? false,
+      audience: entry.audience ?? partyAudience(db),
       createdAt: at
     })
     .run()
@@ -93,15 +128,30 @@ export function logActivity(
   { at, afterEvent = nextEventId(db) - 1 }: { at: number; afterEvent?: number }
 ) {
   db.insert(activityLine)
-    .values({ text, afterEvent, sessionId: currentStamp(db).sessionId, createdAt: at })
+    .values({
+      text,
+      afterEvent,
+      sessionId: currentStamp(db).sessionId,
+      audience: partyAudience(db),
+      createdAt: at
+    })
     .run()
+}
+
+/**
+ * Every Character Claim lapses when a Session closes, the Host's and departed Characters'
+ * included. Claims on drafts are not Character Claims and survive.
+ */
+export function lapseClaims(db: Queryable) {
+  db.update(character).set({ controllingPlayer: null }).run()
 }
 
 /**
  * The Session for a DM attaching through `bridge` (one per Claude Code session). A reconnect of
  * the same bridge keeps its Session, even one End Session closed. A new bridge opens the next
  * Session; an older open one stays open for its catch-up close, unless it has no Narration, in
- * which case it closes now with no summary. With no bridge, the current Session is reused.
+ * which case it closes now with no summary. Either way its Claims lapse. With no bridge, the
+ * current Session is reused.
  */
 export function openSession(
   db: Queryable,
@@ -116,11 +166,15 @@ export function openSession(
     const current = currentSession(db)
     if (current) return { id: current.id, number: current.number }
   }
-  for (const stale of db.select().from(session).where(isNull(session.closedAt)).all()) {
-    if (!hasNarration(db, stale.id)) {
-      db.update(session).set({ closedAt: at }).where(eq(session.id, stale.id)).run()
+  const stale = db.select().from(session).where(isNull(session.closedAt)).all()
+  for (const s of stale) {
+    if (!hasNarration(db, s.id)) {
+      db.update(session).set({ closedAt: at }).where(eq(session.id, s.id)).run()
     }
   }
+  // The stopped Sessions are over, even one still waiting for its catch-up close: their Claims
+  // lapse now, so the catch-up close leaves the new Session's Claims alone.
+  if (stale.length > 0) lapseClaims(db)
   const last = db
     .select({ number: session.number })
     .from(session)
@@ -174,17 +228,40 @@ function rollEntry(id: string, data: Record<string, unknown>, shown: Shown): Tim
 }
 
 /** One logged Event as timeline entries: none, one, or one per roll of an NPC's `rolls`. */
-function entriesFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry[] {
+function entriesFor(e: typeof event.$inferSelect, shown: Shown, browser: string): TimelineEntry[] {
   if (e.kind === 'rolls' && !e.dmOnly) {
     const rolls = (e.data?.rolls ?? []) as Record<string, unknown>[]
     return rolls.map((r, i) => rollEntry(`e${e.id}-${i}`, r, shown))
   }
-  const entry = entryFor(e, shown)
+  const entry = entryFor(e, shown, browser)
   return entry ? [entry] : []
 }
 
-/** One logged Event as a timeline entry, or null for one the timeline does not show. */
-function entryFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry | null {
+type PartyMember = { id: string; name: string; createdAt: number }
+
+/**
+ * The names of an Audience narrower than the Party it was written to, for the "🔒 to" tag;
+ * undefined otherwise. The Party then is every Character created by `at`, the rule migration 0019
+ * uses, so a Character who joins later doesn't narrow older entries.
+ */
+function tagFor(
+  audience: readonly string[],
+  at: number,
+  party: readonly PartyMember[]
+): string[] | undefined {
+  if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return undefined
+  return party.filter((c) => audience.includes(c.id)).map((c) => c.name)
+}
+
+/**
+ * One logged Event as a timeline entry, or null for one the timeline does not show. A Declaration
+ * or answer says only whether `browser` made it, never which browser did.
+ */
+function entryFor(
+  e: typeof event.$inferSelect,
+  shown: Shown,
+  browser: string
+): TimelineEntry | null {
   if (e.dmOnly || !SHOWN.has(e.kind)) return null
   const data = e.data ?? {}
   const id = `e${e.id}`
@@ -193,7 +270,7 @@ function entryFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry | n
       type: 'declaration',
       id,
       character: String(data.characterName),
-      player: String(data.player),
+      own: data.player === browser,
       text: String(data.text)
     }
   }
@@ -203,7 +280,7 @@ function entryFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry | n
     return {
       type: 'answer',
       id,
-      player: String(data.player),
+      own: data.player === browser,
       question: String(data.question ?? ''),
       text: String(data.text)
     }
@@ -222,7 +299,13 @@ function entryFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry | n
  * with each DM activity line after the Event it follows, plus the awaiting Narration flag. Every
  * entry is built here from Player-safe fields; nothing raw passes through.
  */
-export function timeline(db: Queryable): Timeline {
+export function timeline(db: Queryable, browser: string): Timeline {
+  const claimed = new Set(claimedBy(db, browser))
+  const party = db
+    .select({ id: character.id, name: character.name, createdAt: character.createdAt })
+    .from(character)
+    .orderBy(sql`rowid`)
+    .all()
   const lines = db.select().from(activityLine).orderBy(asc(activityLine.id)).all()
   // NPCs by the name the Characters know, never the World's (ADR 0007).
   const shown: Shown = (handle, name) =>
@@ -234,13 +317,21 @@ export function timeline(db: Queryable): Timeline {
   const flushUntil = (eventId: number) => {
     while (next < lines.length && lines[next].afterEvent < eventId) {
       const line = lines[next++]
+      if (!reaches(line.audience, claimed)) continue
       entries.push({ type: 'activity', id: `a${line.id}`, text: line.text })
     }
   }
   for (const e of db.select().from(event).orderBy(asc(event.id)).all()) {
     flushUntil(e.id)
-    entries.push(...entriesFor(e, shown))
+    if (!reaches(e.audience, claimed)) continue
+    const tag = tagFor(e.audience, e.createdAt, party)
+    for (const entry of entriesFor(e, shown, browser))
+      entries.push(tag ? { ...entry, audience: tag } : entry)
   }
   flushUntil(Infinity)
-  return { entries, awaitingSince: awaitingNarrationSince(db), call: openCallView(db) }
+  return {
+    entries,
+    awaitingSince: awaitingNarrationSince(db),
+    call: openCallView(db, browser)
+  }
 }

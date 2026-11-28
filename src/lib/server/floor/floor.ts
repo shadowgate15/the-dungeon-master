@@ -1,13 +1,12 @@
 import { and, asc, eq, max, sql } from 'drizzle-orm'
 import { canAct } from '#lib/character/acting.ts'
-import { SOLO_PLAYER } from '#lib/character/enums.ts'
-import type { OpenFloor, PendingDeclaration } from '#lib/play/floor.ts'
+import type { OpenFloor, PendingDeclaration, TableBrowser } from '#lib/play/floor.ts'
 import type { Database, Queryable } from '../db/connect'
 import { campaign, character, declaration, floor, returnedDraft } from '../db/schema'
 import { withdrawOpenCall } from '../play/calls'
 import { awaitingNarrationSince, logEvent, setAwaitingNarration } from '../play/log'
 import { currentTurn } from '../play/combat'
-import { characterRefs, inScene, scenePlace } from '../play/scene'
+import { characterRefs, inScene, inSceneCharacters, scenePlace } from '../play/scene'
 
 /** The Character can't put a Declaration on the Floor (unknown, dead or departed, not theirs). */
 export class DeclarationRefusedError extends Error {}
@@ -88,15 +87,16 @@ export function createFloor(db: Database, now: () => number = Date.now) {
     )
   }
 
-  /** The Players at the table: everyone with a Character in the Scene who can act. */
+  /** The browsers at the table: each Claims a Character in the Scene who can act. */
   function playersAtTable(): string[] {
-    const place = scenePlace(db)
-    const actors = db
-      .select()
-      .from(character)
-      .all()
-      .filter((c) => canAct(c) && inScene(place, c))
-    return [...new Set(actors.map((c) => c.controllingPlayer))]
+    // An unclaimed Character sits out.
+    return [
+      ...new Set(
+        inSceneCharacters(db)
+          .map((c) => c.controllingPlayer)
+          .filter((p) => p !== null)
+      )
+    ]
   }
 
   function cleanText(text: unknown): string {
@@ -109,16 +109,20 @@ export function createFloor(db: Database, now: () => number = Date.now) {
     return trimmed
   }
 
-  function pending(id: string) {
+  /** `id` is on the open Floor and `player` sent it; another browser's can only be read. */
+  function pending(id: string, player: string) {
     const floorId = openFloorId()
     const found =
       floorId &&
       db
-        .select({ id: declaration.id })
+        .select({ player: declaration.player })
         .from(declaration)
         .where(and(eq(declaration.id, id), eq(declaration.floorId, floorId)))
         .get()
     if (!found) throw new DeclarationNotFoundError('Declaration not found on the open Floor')
+    if (found.player !== player) {
+      throw new DeclarationRefusedError("That is another Player's Declaration")
+    }
   }
 
   /** `player`'s drafts a cut sent back to the composer, oldest first. */
@@ -137,10 +141,35 @@ export function createFloor(db: Database, now: () => number = Date.now) {
       .all()
   }
 
+  /** Who is at the table for `browser`: each browser's in-Scene Characters, and the unclaimed. */
+  function table(browser: string, done: string[]) {
+    const inPlay = inSceneCharacters(db)
+    const byBrowser = new Map<string, TableBrowser>()
+    for (const c of inPlay) {
+      const holder = c.controllingPlayer
+      if (holder === null) continue
+      const seat = byBrowser.get(holder) ?? {
+        own: holder === browser,
+        characters: [],
+        done: done.includes(holder)
+      }
+      seat.characters.push({ id: c.id, name: c.name })
+      byBrowser.set(holder, seat)
+    }
+    return {
+      browsers: [...byBrowser.values()],
+      unclaimed: inPlay
+        .filter((c) => c.controllingPlayer === null)
+        .map((c) => ({ id: c.id, name: c.name }))
+    }
+  }
+
   /** The open Floor (empty until something is sent), with `player`'s returned drafts. */
-  function current(player: string = SOLO_PLAYER): OpenFloor {
+  function current(player: string): OpenFloor {
     const floorId = openFloorId()
-    if (!floorId) return { declarations: [], returned: returned(player) }
+    const done = floorId ? db.select().from(floor).where(eq(floor.id, floorId)).get()!.done : []
+    const seats = table(player, done)
+    if (!floorId) return { declarations: [], ...seats, returned: returned(player) }
     const declarations = db
       .select({
         id: declaration.id,
@@ -154,7 +183,53 @@ export function createFloor(db: Database, now: () => number = Date.now) {
       .where(eq(declaration.floorId, floorId))
       .orderBy(asc(declaration.position))
       .all()
-    return { declarations, returned: returned(player) }
+      // Another browser's id never leaves the server: a Declaration says only whether it is yours.
+      .map(({ player: from, ...d }) => ({ ...d, own: from === player }))
+    return { declarations, ...seats, returned: returned(player) }
+  }
+
+  /** Closes the open Floor when every browser at the table is Done; an empty table waits. */
+  function closeIfReady(floorId: string, at: number): DoneOutcome {
+    const done = db.select().from(floor).where(eq(floor.id, floorId)).get()!.done
+    const table = playersAtTable()
+    if (table.length === 0 || !table.every((p) => done.includes(p))) return { closed: false }
+    const declarations = db
+      .select({
+        id: declaration.id,
+        character: declaration.characterId,
+        characterName: character.name,
+        player: declaration.player,
+        text: declaration.text
+      })
+      .from(declaration)
+      .innerJoin(character, eq(character.id, declaration.characterId))
+      .where(eq(declaration.floorId, floorId))
+      .orderBy(asc(declaration.position))
+      .all()
+    db.update(floor).set({ state: 'closed', closedAt: at }).where(eq(floor.id, floorId)).run()
+    for (const d of declarations) {
+      logEvent(
+        db,
+        {
+          tool: 'done',
+          kind: 'declaration',
+          summary: `${d.characterName}: ${d.text}`,
+          data: {
+            floor: floorId,
+            declaration: d.id,
+            character: d.character,
+            characterName: d.characterName,
+            player: d.player,
+            text: d.text
+          }
+        },
+        { at }
+      )
+    }
+    // Declarations answer the moment instead of the Call: the Players chose not to roll.
+    const withdrawnCall = declarations.length > 0 ? withdrawOpenCall(db, at) : null
+    setAwaitingNarration(db, at)
+    return { closed: true, floor: floorId, players: done, declarations, withdrawnCall }
   }
 
   return {
@@ -173,11 +248,11 @@ export function createFloor(db: Database, now: () => number = Date.now) {
     send({
       character: characterId,
       text,
-      player = SOLO_PLAYER
+      player
     }: {
       character: string
       text: string
-      player?: string
+      player: string
     }): PendingDeclaration {
       const clean = cleanText(text)
       return db.transaction(() => {
@@ -227,12 +302,12 @@ export function createFloor(db: Database, now: () => number = Date.now) {
     },
 
     /**
-     * The Player presses Done. Once every Player at the table has, the Floor closes in one
-     * transaction: its Declarations are logged (stamped with the Session) in send order, they
-     * withdraw any open Call, and the Campaign awaits Narration. An empty Floor closes too, handing the DM the initiative. Refused
-     * while the DM is still answering the last Floor.
+     * The Player presses Done. Once every browser with a Claimed Character in the Scene has, the
+     * Floor closes in one transaction: its Declarations are logged (stamped with the Session) in
+     * send order, they withdraw any open Call, and the Campaign awaits Narration. With no Claimed
+     * Character in the Scene the Floor waits. Refused while the DM is still answering the last Floor.
      */
-    done(player: string = SOLO_PLAYER): DoneOutcome {
+    done(player: string): DoneOutcome {
       return db.transaction((): DoneOutcome => {
         if (awaitingNarrationSince(db) !== null) {
           throw new DmBusyError('The DM is still answering the last turn')
@@ -241,54 +316,53 @@ export function createFloor(db: Database, now: () => number = Date.now) {
         const floorId = openFloor(at)
         const row = db.select().from(floor).where(eq(floor.id, floorId)).get()!
         const done = row.done.includes(player) ? row.done : [...row.done, player]
-        if (!playersAtTable().every((p) => done.includes(p))) {
-          db.update(floor).set({ done }).where(eq(floor.id, floorId)).run()
-          return { closed: false }
-        }
-        const declarations = current().declarations
-        db.update(floor)
-          .set({ done, state: 'closed', closedAt: at })
-          .where(eq(floor.id, floorId))
-          .run()
-        for (const d of declarations) {
-          logEvent(
-            db,
-            {
-              tool: 'done',
-              kind: 'declaration',
-              summary: `${d.characterName}: ${d.text}`,
-              data: {
-                floor: floorId,
-                declaration: d.id,
-                character: d.character,
-                characterName: d.characterName,
-                player: d.player,
-                text: d.text
-              }
-            },
-            { at }
-          )
-        }
-        // Declarations answer the moment instead of the Call: the Players chose not to roll.
-        const withdrawnCall = declarations.length > 0 ? withdrawOpenCall(db, at) : null
-        setAwaitingNarration(db, at)
-        return { closed: true, floor: floorId, players: done, declarations, withdrawnCall }
+        db.update(floor).set({ done }).where(eq(floor.id, floorId)).run()
+        return closeIfReady(floorId, at)
       })
     },
 
-    /** Rewrites a Declaration still on the open Floor. */
-    edit(id: string, text: string): void {
+    /** Not done yet: takes `player`'s Done back, until the Floor closes. */
+    undone(player: string): void {
+      const floorId = openFloorId()
+      if (!floorId) return
+      const row = db.select().from(floor).where(eq(floor.id, floorId)).get()!
+      db.update(floor)
+        .set({ done: row.done.filter((p) => p !== player) })
+        .where(eq(floor.id, floorId))
+        .run()
+    },
+
+    /**
+     * A browser lost a Character (Let go, Release): its open Declarations are withdrawn and the
+     * close is re-checked, so the Floor closes if every remaining browser in the Scene is Done.
+     * A pending Call part stays with the Character.
+     */
+    lose(characterId: string): DoneOutcome {
+      return db.transaction((): DoneOutcome => {
+        const floorId = openFloorId()
+        if (!floorId) return { closed: false }
+        db.delete(declaration)
+          .where(and(eq(declaration.floorId, floorId), eq(declaration.characterId, characterId)))
+          .run()
+        // The DM is mid-turn: the re-check waits for the next Done.
+        if (awaitingNarrationSince(db) !== null) return { closed: false }
+        return closeIfReady(floorId, now())
+      })
+    },
+
+    /** Rewrites a Declaration `player` sent that is still on the open Floor. */
+    edit(id: string, text: string, player: string): void {
       const clean = cleanText(text)
-      pending(id)
+      pending(id, player)
       db.update(declaration)
         .set({ text: clean, updatedAt: now() })
         .where(eq(declaration.id, id))
         .run()
     },
 
-    /** Takes a Declaration back off the open Floor. */
-    withdraw(id: string): void {
-      pending(id)
+    /** Takes a Declaration `player` sent back off the open Floor. */
+    withdraw(id: string, player: string): void {
+      pending(id, player)
       db.delete(declaration).where(eq(declaration.id, id)).run()
     }
   }
