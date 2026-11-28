@@ -7,6 +7,7 @@ import { callInput, callResultEvent, createCalls, openCall } from '../play/calls
 import { characterRefs } from '../knowledge/holders'
 import { partyAudience, setAwaitingNarration } from '../play/log'
 import { indexNarration } from '../play/sessions'
+import { playerLabels } from '../play/labels'
 import { ToolError, writeTool, type ToolContext } from './contract'
 
 /** The NPC a Narration is voiced by; refused unless the handle names a live NPC. */
@@ -109,7 +110,7 @@ export const narrationTools = [
               )
               return settled
                 ? {
-                    call_result: callResultEvent(settled).content,
+                    call_result: callResultEvent(settled, playerLabels(ctx.db)).content,
                     next: 'The Call was rolled by code: narrate what follows'
                   }
                 : {}

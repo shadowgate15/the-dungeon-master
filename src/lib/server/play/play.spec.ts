@@ -138,7 +138,7 @@ describe('narrate', () => {
         type: 'declaration',
         id: expect.any(String),
         character: 'Wren',
-        player: 'player',
+        own: true,
         text: 'I pick the lock.'
       },
       { type: 'narration', id: expect.any(String), text: 'The lock clicks open.', voice: null }

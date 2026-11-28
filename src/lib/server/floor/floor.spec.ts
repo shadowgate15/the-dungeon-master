@@ -40,21 +40,21 @@ describe('Floor', () => {
     floor.send({ character: wren, text: 'I ready my crossbow.', player: SOLO_PLAYER })
 
     expect(
-      floor.current(SOLO_PLAYER).declarations.map(({ character, characterName, player, text }) => ({
+      floor.current(SOLO_PLAYER).declarations.map(({ character, characterName, own, text }) => ({
         character,
         characterName,
-        player,
+        own,
         text
       }))
     ).toEqual([
       {
         character: wren,
         characterName: 'Wren',
-        player: SOLO_PLAYER,
+        own: true,
         text: 'I keep my back to the stairs.'
       },
-      { character: bram, characterName: 'Bram', player: SOLO_PLAYER, text: 'I bar the door.' },
-      { character: wren, characterName: 'Wren', player: SOLO_PLAYER, text: 'I ready my crossbow.' }
+      { character: bram, characterName: 'Bram', own: true, text: 'I bar the door.' },
+      { character: wren, characterName: 'Wren', own: true, text: 'I ready my crossbow.' }
     ])
   })
 

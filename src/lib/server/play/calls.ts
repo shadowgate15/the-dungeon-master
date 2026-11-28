@@ -1,4 +1,4 @@
-import type { PlayerLabel } from './labels'
+import { playerLabels, type PlayerLabel } from './labels'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { canAct } from '#lib/character/acting.ts'
@@ -26,7 +26,7 @@ import type { Dice } from '../dice'
 import { ToolError } from '../tools/contract'
 import { orderText, recordInitiative, spendTurnResource } from './combat'
 import { applyDeathSave, rollsDeathSaves } from './death'
-import { logEvent, partyAudience, setAwaitingNarration } from './log'
+import { claimedBy, logEvent, partyAudience, reaches, setAwaitingNarration } from './log'
 import { characterRefs, inScene, scenePlace } from './scene'
 import { nextStep, rollStep, sequenceText } from './sequences'
 
@@ -441,13 +441,20 @@ function playersAtTable(db: Queryable): string[] {
   return players.size ? [...players] : [SOLO_PLAYER]
 }
 
-/** The open Call, Player-safe (no DC, no tier), or null when none is open. */
-export function openCallView(db: Queryable, claimed?: ReadonlySet<string>): OpenCall | null {
+/**
+ * The open Call as `browser` sees it, Player-safe (no DC, no tier, no browser ids), or null when
+ * none is open or its Audience reaches none of the browser's Claimed Characters.
+ */
+export function openCallView(db: Queryable, browser: string): OpenCall | null {
   const open = openCallRow(db)
   if (!open) return null
-  if (claimed && !open.audience.some((id) => claimed.has(id))) return null
+  if (!reaches(open.audience, new Set(claimedBy(db, browser)))) return null
   const parts = db
-    .select({ part: callPart, characterName: character.name })
+    .select({
+      part: callPart,
+      characterName: character.name,
+      controllingPlayer: character.controllingPlayer
+    })
     .from(callPart)
     .leftJoin(character, eq(character.id, callPart.characterId))
     .where(eq(callPart.callId, open.id))
@@ -458,10 +465,11 @@ export function openCallView(db: Queryable, claimed?: ReadonlySet<string>): Open
     kind: open.kind,
     text: open.text,
     choices: open.choices,
-    parts: parts.map(({ part, characterName }) => ({
+    parts: parts.map(({ part, characterName, controllingPlayer }) => ({
       id: part.id,
       character: characterName,
-      player: part.player,
+      // A Character's part is whoever Claims it now; a question part is the browser it asks.
+      own: (part.characterId ? controllingPlayer : part.player) === browser,
       label: labelOf(part, open.kind),
       reason: part.reason,
       mode: part.mode,
@@ -562,10 +570,7 @@ function hitDiceText(spend: HitDiceSpend): string {
 }
 
 /** The `call_result` channel event: one body line per part, in order. */
-export function callResultEvent(
-  result: CallResult,
-  label: PlayerLabel = (browser) => browser
-): ChannelEvent {
+export function callResultEvent(result: CallResult, label: PlayerLabel): ChannelEvent {
   return {
     content: [...result.parts.map((p) => resultLine(p, label)), ...(result.after ?? [])].join('\n'),
     meta: {
@@ -685,7 +690,7 @@ export function createCalls(db: Database, now: () => number = Date.now) {
         {
           tool: 'call',
           kind: 'call_result',
-          summary: callResultEvent(result).content,
+          summary: callResultEvent(result, playerLabels(db)).content,
           data: { call: callId },
           dmOnly: true,
           audience: open.audience
@@ -991,9 +996,6 @@ export function createCalls(db: Database, now: () => number = Date.now) {
   }
 
   return {
-    /** The open Call, Player-safe. */
-    open: () => openCallView(db),
-
     /**
      * Rolls one Check part in code for its Controlling Player; returns the Call's result when this
      * roll completes it, null otherwise.
@@ -1043,7 +1045,7 @@ export function createCalls(db: Database, now: () => number = Date.now) {
             values: { answer: clean },
             event: {
               kind: 'answer',
-              summary: `${player}: ${clean}`,
+              summary: `${playerLabels(db)(player)}: ${clean}`,
               data: { part: partId, player, question, text: clean }
             }
           }

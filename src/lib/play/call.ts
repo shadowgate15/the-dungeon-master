@@ -9,7 +9,8 @@ export type CallPart = {
   id: string
   /** The Character rolling; null for a question. */
   character: string | null
-  player: string
+  /** Whether the viewing browser answers this part. It never says which browser does. */
+  own: boolean
   /** `Sleight of Hand check` or `Dexterity save`; null for a question. */
   label: string | null
   reason: string | null

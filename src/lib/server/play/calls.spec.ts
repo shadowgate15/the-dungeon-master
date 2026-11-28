@@ -76,7 +76,7 @@ describe('a Check Call', () => {
         {
           id: expect.any(String),
           character: 'Wren',
-          player: 'player',
+          own: true,
           label: 'Sleight of Hand check',
           reason: 'The lock is old and stiff',
           mode: 'normal',
@@ -210,7 +210,7 @@ describe('a question Call', () => {
       text: 'Which door?',
       choices: ['Left', 'Right']
     })
-    expect(open.parts).toEqual([expect.objectContaining({ player: 'player', character: null })])
+    expect(open.parts).toEqual([expect.objectContaining({ own: true, character: null })])
 
     expect(() => play.answer(campaignId, open.id, open.parts[0].id, 'Up', SOLO_PLAYER)).toThrow(
       CallRefusedError
@@ -226,7 +226,7 @@ describe('a question Call', () => {
     expect(play.timeline(campaignId, SOLO_PLAYER).entries.at(-1)).toEqual({
       type: 'answer',
       id: expect.any(String),
-      player: 'player',
+      own: true,
       question: 'Which door?',
       text: 'Left'
     })

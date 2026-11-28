@@ -5,7 +5,7 @@ import type { HpState } from './hp-state'
 export type TimelineEntry =
   /** What a Player said one Character does, once its Floor closed. */
   (
-    | { type: 'declaration'; id: string; character: string; player: string; text: string }
+    | { type: 'declaration'; id: string; character: string; own: boolean; text: string }
     /**
      * The DM's Narration; `voice` names the NPC speaking, if any. `recap` marks the opening recap
      * of a Session, shown as "Previously".
@@ -30,7 +30,7 @@ export type TimelineEntry =
         target: { name: string; state: HpState } | null
       }
     /** A Player's answer to a question Call. */
-    | { type: 'answer'; id: string; player: string; question: string; text: string }
+    | { type: 'answer'; id: string; own: boolean; question: string; text: string }
     /** A muted `⚙ DM …` line: what the DM did with one tool call. */
     | { type: 'activity'; id: string; text: string }
     /** Something went wrong with the turn, such as the DM ending it without a Narration. */

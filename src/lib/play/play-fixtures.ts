@@ -110,7 +110,6 @@ export const declarations: FloorDeclaration[] = [
     id: 'd1',
     character: 'wren',
     characterName: 'Wren',
-    player: 'player',
     text: 'I keep my back to the stairs.',
     own: true
   },
@@ -118,7 +117,6 @@ export const declarations: FloorDeclaration[] = [
     id: 'd2',
     character: 'bram',
     characterName: 'Bram',
-    player: 'player',
     text: 'I bar the door.',
     own: true
   }
@@ -126,7 +124,7 @@ export const declarations: FloorDeclaration[] = [
 
 /** A short play turn, for the timeline. */
 export const timelineEntries: TimelineEntry[] = [
-  { type: 'declaration', id: 'e1', character: 'Wren', player: 'player', text: 'I pick the lock.' },
+  { type: 'declaration', id: 'e1', character: 'Wren', own: true, text: 'I pick the lock.' },
   { type: 'activity', id: 'a1', text: 'DM checks their notes' },
   { type: 'narration', id: 'e2', text: 'The lock clicks open.', voice: null },
   { type: 'narration', id: 'e3', text: '"You are late," she says.', voice: 'Mira Voss' }
@@ -170,7 +168,7 @@ export const checkCall: OpenCall = {
     {
       id: 'p1',
       character: 'Wren',
-      player: 'player',
+      own: true,
       label: 'Sleight of Hand check',
       reason: 'The lock is old and stiff',
       mode: 'normal',
@@ -182,7 +180,7 @@ export const checkCall: OpenCall = {
     {
       id: 'p2',
       character: 'Bram',
-      player: 'player',
+      own: true,
       label: 'Perception check',
       reason: 'Bram knows these streets',
       mode: 'advantage',
@@ -204,7 +202,7 @@ export const questionCall: OpenCall = {
     {
       id: 'p3',
       character: null,
-      player: 'player',
+      own: true,
       label: null,
       reason: null,
       mode: 'normal',
@@ -244,7 +242,7 @@ export const rollEntries: TimelineEntry[] = [
     reason: 'Bram knows these streets',
     target: null
   },
-  { type: 'answer', id: 'e6', player: 'player', question: 'Which door?', text: 'Left' }
+  { type: 'answer', id: 'e6', own: true, question: 'Which door?', text: 'Left' }
 ]
 
 /** A short rest's Call: Wren has two of three d10 Hit Dice left to spend. */
@@ -257,7 +255,7 @@ export const hitDiceCall: OpenCall = {
     {
       id: 'part-5',
       character: 'Wren',
-      player: 'player',
+      own: true,
       label: 'Hit Dice',
       reason: null,
       mode: 'normal',
@@ -279,7 +277,7 @@ export const attackCall: OpenCall = {
     {
       id: 'p4',
       character: 'Wren',
-      player: 'player',
+      own: true,
       label: 'Crossbow, light attack',
       reason: null,
       mode: 'normal',
@@ -301,7 +299,7 @@ export const reactionCall: OpenCall = {
     {
       id: 'p5',
       character: 'Wren',
-      player: 'player',
+      own: true,
       label: 'Opportunity attack',
       reason: null,
       mode: 'normal',

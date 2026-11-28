@@ -15,8 +15,11 @@ export type PendingDeclaration = {
  */
 export type ReturnedDraft = { id: string; character: string; characterName: string; text: string }
 
-/** An open Declaration as one browser sees it: `own` when that browser sent it (only its own can be changed). */
-export type FloorDeclaration = PendingDeclaration & { own: boolean }
+/**
+ * An open Declaration as one browser sees it: `own` when that browser sent it (only its own can be
+ * changed). It never says which browser sent it.
+ */
+export type FloorDeclaration = Omit<PendingDeclaration, 'player'> & { own: boolean }
 
 /** A Character in the Scene, as the table strip names it. */
 export type TableCharacter = { id: string; name: string }

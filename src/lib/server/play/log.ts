@@ -219,12 +219,12 @@ function rollEntry(id: string, data: Record<string, unknown>, shown: Shown): Tim
 }
 
 /** One logged Event as timeline entries: none, one, or one per roll of an NPC's `rolls`. */
-function entriesFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry[] {
+function entriesFor(e: typeof event.$inferSelect, shown: Shown, browser: string): TimelineEntry[] {
   if (e.kind === 'rolls' && !e.dmOnly) {
     const rolls = (e.data?.rolls ?? []) as Record<string, unknown>[]
     return rolls.map((r, i) => rollEntry(`e${e.id}-${i}`, r, shown))
   }
-  const entry = entryFor(e, shown)
+  const entry = entryFor(e, shown, browser)
   return entry ? [entry] : []
 }
 
@@ -238,8 +238,15 @@ function tagFor(
   return audience.flatMap((id) => (names.has(id) ? [names.get(id)!] : []))
 }
 
-/** One logged Event as a timeline entry, or null for one the timeline does not show. */
-function entryFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry | null {
+/**
+ * One logged Event as a timeline entry, or null for one the timeline does not show. A Declaration
+ * or answer says only whether `browser` made it, never which browser did.
+ */
+function entryFor(
+  e: typeof event.$inferSelect,
+  shown: Shown,
+  browser: string
+): TimelineEntry | null {
   if (e.dmOnly || !SHOWN.has(e.kind)) return null
   const data = e.data ?? {}
   const id = `e${e.id}`
@@ -248,7 +255,7 @@ function entryFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry | n
       type: 'declaration',
       id,
       character: String(data.characterName),
-      player: String(data.player),
+      own: data.player === browser,
       text: String(data.text)
     }
   }
@@ -258,7 +265,7 @@ function entryFor(e: typeof event.$inferSelect, shown: Shown): TimelineEntry | n
     return {
       type: 'answer',
       id,
-      player: String(data.player),
+      own: data.player === browser,
       question: String(data.question ?? ''),
       text: String(data.text)
     }
@@ -306,13 +313,13 @@ export function timeline(db: Queryable, viewer: string): Timeline {
     flushUntil(e.id)
     if (!reaches(e.audience, claimed)) continue
     const tag = tagFor(e.audience, party, names)
-    for (const entry of entriesFor(e, shown))
+    for (const entry of entriesFor(e, shown, viewer))
       entries.push(tag ? { ...entry, audience: tag } : entry)
   }
   flushUntil(Infinity)
   return {
     entries,
     awaitingSince: awaitingNarrationSince(db),
-    call: openCallView(db, claimed)
+    call: openCallView(db, viewer)
   }
 }

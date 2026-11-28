@@ -132,4 +132,52 @@ describe('reads filtered by Claims', () => {
     expect(server.play.sheets(campaignId, STRANGER)).toEqual([])
     expect(server.play.sessionHistory(campaignId, STRANGER).sessions).toEqual([])
   })
+
+  it("never shows a browser another browser's id in the Floor, the Timeline or the Call", async () => {
+    const floor = server.library.floor(campaignId)
+    floor.send({ character: ash, text: 'I listen at the door.', player: GUEST })
+    floor.send({ character: wren, text: 'I keep watch.', player: HOST })
+    const open = server.play.openFloor(campaignId, HOST)
+    expect(JSON.stringify(open)).not.toContain(GUEST)
+    expect(open.declarations.map((d) => d.own)).toEqual([false, true])
+    expect(JSON.stringify(server.play.openFloor(campaignId, GUEST))).not.toContain(HOST)
+
+    server.play.done(campaignId, GUEST)
+    server.play.done(campaignId, HOST)
+    await dm.call('narrate', {
+      text: 'Which way?',
+      call: { kind: 'question', text: 'Left or right?', choices: ['Left', 'Right'] }
+    })
+    const asked = server.play.timeline(campaignId, HOST).call!
+    expect(JSON.stringify(asked)).not.toContain(GUEST)
+    for (const browser of [GUEST, HOST]) {
+      const own = server.play.timeline(campaignId, browser).call!.parts.find((p) => p.own)!
+      server.play.answer(campaignId, asked.id, own.id, 'Left', browser)
+    }
+
+    const timeline = server.play.timeline(campaignId, HOST)
+    expect(JSON.stringify(timeline)).not.toContain(GUEST)
+    expect(
+      timeline.entries.flatMap((e) =>
+        e.type === 'declaration' || e.type === 'answer' ? [e.own] : []
+      )
+    ).toEqual([false, true, false, true])
+  })
+
+  it('keeps browser ids out of the logged Events the DM can read', async () => {
+    await dm.call('narrate', {
+      text: 'Which way?',
+      call: { kind: 'question', text: 'Left or right?', choices: ['Left', 'Right'] }
+    })
+    const asked = server.play.timeline(campaignId, HOST).call!
+    for (const browser of [GUEST, HOST]) {
+      const own = server.play.timeline(campaignId, browser).call!.parts.find((p) => p.own)!
+      server.play.answer(campaignId, asked.id, own.id, 'Left', browser)
+    }
+
+    const { event } = await import('../lib/server/db/schema')
+    const summaries = server.library.databaseFor(folder)!.select().from(event).all()
+    expect(summaries.map((e) => e.summary).join('\n')).not.toContain(GUEST)
+    expect(summaries.find((e) => e.kind === 'call_result')?.summary).toContain('Player of Ash')
+  })
 })

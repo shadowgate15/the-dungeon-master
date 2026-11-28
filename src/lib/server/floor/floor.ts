@@ -188,7 +188,8 @@ export function createFloor(db: Database, now: () => number = Date.now) {
       .where(eq(declaration.floorId, floorId))
       .orderBy(asc(declaration.position))
       .all()
-      .map((d) => ({ ...d, own: d.player === player }))
+      // Another browser's id never leaves the server: a Declaration says only whether it is yours.
+      .map(({ player: from, ...d }) => ({ ...d, own: from === player }))
     return { declarations, ...seats, returned: returned(player) }
   }
 
