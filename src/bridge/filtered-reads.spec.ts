@@ -64,6 +64,29 @@ describe('reads filtered by Claims', () => {
     ])
   })
 
+  it('leaves a whole-Party entry untagged after a Character joins', async () => {
+    await dm.call('narrate', { text: 'Rain falls.' })
+    addCharacter(server.library, campaignId, fighterDraft('Bram'))
+
+    const [entry] = server.play.timeline(campaignId, GUEST).entries
+    expect(entry).not.toHaveProperty('audience')
+  })
+
+  it('shows a browser with no Claims nothing, not even an entry from before the Party', async () => {
+    const db = server.library.databaseFor(folder)!
+    const { session } = await import('../lib/server/db/schema')
+    await dm.call('narrate', { text: 'Rain falls.' })
+    await dm.call('close_session', { summary: 'It rained.', threads: [] })
+    const { event } = await import('../lib/server/db/schema')
+    db.update(event).set({ audience: [] }).run()
+    db.update(session).set({ summaryAudience: null }).run()
+
+    expect(server.play.timeline(campaignId, STRANGER).entries).toEqual([])
+    expect(server.play.sessionHistory(campaignId, STRANGER).sessions).toEqual([])
+    server.play.claim(campaignId, wren, HOST)
+    expect(texts(HOST)).toContain('Rain falls.')
+  })
+
   it('shows a Call only to a browser its Audience reaches', async () => {
     await dm.call('narrate', { text: 'Listen.', to: ['char:ash'], call: check })
 

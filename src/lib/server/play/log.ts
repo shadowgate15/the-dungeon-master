@@ -44,11 +44,12 @@ export function claimedBy(db: Queryable, viewer: string): string[] {
 }
 
 /**
- * Whether an Audience reaches at least one of the viewer's Claimed Characters. An empty Audience
- * was written before the Party had any Character, so it is everyone's.
+ * Whether an Audience reaches at least one of a browser's Claimed Characters. An empty Audience
+ * was written before the Party had any Character, so it reaches every browser with a Claim; a
+ * browser with none sees nothing.
  */
 export const reaches = (audience: readonly string[], claimed: ReadonlySet<string>) =>
-  audience.length === 0 || audience.some((id) => claimed.has(id))
+  claimed.size > 0 && (audience.length === 0 || audience.some((id) => claimed.has(id)))
 
 /**
  * The Campaign's current stamp: the open Session (null offline) and the Campaign clock's minute.
@@ -232,14 +233,20 @@ function entriesFor(e: typeof event.$inferSelect, shown: Shown, browser: string)
   return entry ? [entry] : []
 }
 
-/** The names of an Audience narrower than the Party, for the "🔒 to" tag; undefined otherwise. */
+type PartyMember = { id: string; name: string; createdAt: number }
+
+/**
+ * The names of an Audience narrower than the Party it was written to, for the "🔒 to" tag;
+ * undefined otherwise. The Party then is every Character created by `at`, the rule migration 0019
+ * uses, so a Character who joins later doesn't narrow older entries.
+ */
 function tagFor(
   audience: readonly string[],
-  party: readonly string[],
-  names: ReadonlyMap<string, string>
+  at: number,
+  party: readonly PartyMember[]
 ): string[] | undefined {
-  if (party.every((id) => audience.includes(id))) return undefined
-  return audience.flatMap((id) => (names.has(id) ? [names.get(id)!] : []))
+  if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return undefined
+  return party.filter((c) => audience.includes(c.id)).map((c) => c.name)
 }
 
 /**
@@ -290,14 +297,11 @@ function entryFor(
  */
 export function timeline(db: Queryable, viewer: string): Timeline {
   const claimed = new Set(claimedBy(db, viewer))
-  const party = partyAudience(db)
-  const names = new Map(
-    db
-      .select({ id: character.id, name: character.name })
-      .from(character)
-      .all()
-      .map((c) => [c.id, c.name])
-  )
+  const party = db
+    .select({ id: character.id, name: character.name, createdAt: character.createdAt })
+    .from(character)
+    .orderBy(sql`rowid`)
+    .all()
   const lines = db.select().from(activityLine).orderBy(asc(activityLine.id)).all()
   // NPCs by the name the Characters know, never the World's (ADR 0007).
   const shown: Shown = (handle, name) =>
@@ -316,7 +320,7 @@ export function timeline(db: Queryable, viewer: string): Timeline {
   for (const e of db.select().from(event).orderBy(asc(event.id)).all()) {
     flushUntil(e.id)
     if (!reaches(e.audience, claimed)) continue
-    const tag = tagFor(e.audience, party, names)
+    const tag = tagFor(e.audience, e.createdAt, party)
     for (const entry of entriesFor(e, shown, viewer))
       entries.push(tag ? { ...entry, audience: tag } : entry)
   }

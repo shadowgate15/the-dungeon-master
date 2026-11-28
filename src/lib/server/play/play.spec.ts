@@ -309,6 +309,7 @@ describe('Sessions', () => {
 
 describe('DM activity', () => {
   it('shows a Player-safe line for each tool call, never the raw result', () => {
+    addFighter('Wren')
     call('seed')
     call('establish', { type: 'npc', name: 'Mira Voss', page: 'Secretly the smuggler queen.' })
 
