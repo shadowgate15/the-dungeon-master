@@ -20,13 +20,13 @@ const plainFor = (db: Queryable) => (text: string) =>
   )
 
 /**
- * The Player's Journal: their Characters' current Beliefs as each was learned, one entry per
+ * The Journal `browser` sees: its Claimed Characters' current Beliefs as each was learned, one entry per
  * thing believed with every Character who holds it. Built from the Knowledge layer only, never
  * from the World layer or an NPC's Beliefs, and with the truth stripped (ADR 0007).
  */
-export function journal(db: Queryable, player?: string): Journal {
+export function journal(db: Queryable, browser: string): Journal {
   const plain = plainFor(db)
-  const characters = characterHolders(db).filter((c) => player === undefined || c.player === player)
+  const characters = characterHolders(db).filter((c) => c.player === browser)
   const types = new Map(
     db
       .select({ handle: entity.handle, type: entity.type })

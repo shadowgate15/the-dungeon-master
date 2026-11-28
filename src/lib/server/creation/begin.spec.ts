@@ -213,7 +213,7 @@ describe('what the Player sees after Begin', () => {
     const payloads = JSON.stringify([
       journal,
       library.record(campaignId).timeline('player'),
-      play.scene(campaignId, SOLO_PLAYER),
+      play.scene(campaignId),
       pushed
     ])
     expect(payloads).not.toMatch(/Ember Relic|Ambush|cult|arc/i)

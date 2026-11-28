@@ -285,12 +285,12 @@ export function createCampaignLibrary({
     record(id: string) {
       const db = database(find(id).folder)
       return {
-        timeline: (viewer: string) => timeline(db, viewer),
+        timeline: (browser: string) => timeline(db, browser),
         /** When the open turn started waiting on the DM, or null. */
         awaitingSince: () => awaitingNarrationSince(db),
-        journal: (viewer: string) => journal(db, viewer),
+        journal: (browser: string) => journal(db, browser),
         /** The Player's read-only Session history. */
-        sessionHistory: (viewer: string) => sessionHistory(db, viewer),
+        sessionHistory: (browser: string) => sessionHistory(db, browser),
         openSession: (bridge?: string) => openSession(db, now(), bridge),
         /** The DM's core block. */
         coreBlock: () => coreBlock({ party: createParty(db, now), db }),

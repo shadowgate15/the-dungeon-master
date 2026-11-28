@@ -1,4 +1,5 @@
 import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -343,7 +344,7 @@ describe('Player labels on what the DM hears', () => {
   function addFor(name: string, browser: string) {
     const party = library.party(campaignId)
     const { id } = party.startDraft({ player: browser })
-    return party.saveDraft(id, { draft: fighterDraft(name), step: 'review' }).id
+    return party.saveDraft(id, { draft: fighterDraft(name), step: 'review' }, AS_DM).id
   }
 
   it('labels each Player by Claimed Characters and marks the Host on a floor event', () => {
@@ -517,7 +518,7 @@ describe('the DM away', () => {
     addFighter('Wren')
     const away = awayPlay()
     expect(away.timeline(campaignId, SOLO_PLAYER).entries).toEqual([])
-    expect(away.scene(campaignId, SOLO_PLAYER)).toBeDefined()
+    expect(away.scene(campaignId)).toBeDefined()
   })
 })
 

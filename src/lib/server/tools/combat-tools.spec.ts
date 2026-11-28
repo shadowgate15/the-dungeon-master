@@ -1,4 +1,5 @@
 import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -72,7 +73,7 @@ const addWren = () => addCharacter(library, campaignId, fighterDraft('Wren'))
 const addAsh = () => addCharacter(library, campaignId, wizardDraft('Ash'))
 
 const timeline = () => play.timeline(campaignId, SOLO_PLAYER)
-const combatView = () => play.scene(campaignId, SOLO_PLAYER).combat
+const combatView = () => play.scene(campaignId).combat
 
 /** Rolls every open initiative part in order, one d20 face each. */
 function rollInitiative(id: string, ...d20s: number[]) {
@@ -194,7 +195,7 @@ describe('Creatures', () => {
     ok('damage', { target: 'creature:goblin-1', amount: 4, type: 'piercing' })
     const goblin = combatView()!.order.find((c) => c.name === 'Goblin 1')
     expect(goblin).toMatchObject({ kind: 'creature', state: 'bloodied' })
-    expect(JSON.stringify(play.scene(campaignId, SOLO_PLAYER))).not.toMatch(/creature:|"hp"|maxHp/)
+    expect(JSON.stringify(play.scene(campaignId))).not.toMatch(/creature:|"hp"|maxHp/)
   })
 
   it('vanish at end_combat, and the rounds go onto the clock rounded up to a minute', () => {
@@ -292,7 +293,7 @@ describe('the Floor in Combat', () => {
   it('takes Declarations only for the Character whose turn it is', () => {
     const ash = addAsh()
     fight([10], 18) // Wren 20, Goblin 1 12; Ash isn't fighting.
-    const wren = play.scene(campaignId, SOLO_PLAYER).present.find((c) => c.name === 'Wren')!.id
+    const wren = play.scene(campaignId).present.find((c) => c.name === 'Wren')!.id
     const floor = library.floor(campaignId)
 
     floor.send({ character: wren, text: 'I swing at the goblin.', player: SOLO_PLAYER })
@@ -394,7 +395,7 @@ describe('an unclaimed Character in Combat', () => {
     expect(next.pending_call ?? null).toBeNull()
     expect(next.notes.join(' ')).toContain('Wren is unclaimed: no action')
     expect(next.notes.join(' ')).toContain('Death save: d20 12 → success')
-    const sheet = playSheets(library.party(campaignId)).find((s) => s.name === 'Wren')!
+    const sheet = playSheets(library.party(campaignId), AS_DM).find((s) => s.name === 'Wren')!
     expect(sheet.deathSaves).toEqual({ successes: 1, failures: 0, stable: false })
   })
 

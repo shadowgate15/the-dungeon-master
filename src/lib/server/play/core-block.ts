@@ -1,5 +1,5 @@
 import { formatClock } from '#lib/play/clock.ts'
-import type { Party } from '../character/party'
+import { AS_DM, type Party } from '../character/party'
 import type { Queryable } from '../db/connect'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { call, callPart, npcCombat, session } from '../db/schema'
@@ -85,7 +85,7 @@ export function partyPart({ party, db }: CoreBlockSource): string {
     party.list().flatMap((m) => (m.kind === 'character' ? [[m.id, m.status] as const] : []))
   )
   const handles = new Map(characterRefs(db).map((c) => [c.row.id, c.handle]))
-  const sheets = playSheets(party)
+  const sheets = playSheets(party, AS_DM)
   if (sheets.length === 0) return 'Party: no Characters yet.'
   const lines = sheets.map((c) => {
     const hp = `HP ${c.hp.current}/${c.hp.max ?? '?'}${c.hp.temp ? ` (+${c.hp.temp} temp)` : ''}`

@@ -33,12 +33,12 @@ export function partyAudience(db: Queryable): string[] {
     .map((c) => c.id)
 }
 
-/** The ids of the Characters `viewer`'s browser holds a Claim on: what it may see (ADR 0008). */
-export function claimedBy(db: Queryable, viewer: string): string[] {
+/** The ids of the Characters `browser` holds a Claim on: what it may see (ADR 0008). */
+export function claimedBy(db: Queryable, browser: string): string[] {
   return db
     .select({ id: character.id })
     .from(character)
-    .where(eq(character.controllingPlayer, viewer))
+    .where(eq(character.controllingPlayer, browser))
     .all()
     .map((c) => c.id)
 }
@@ -295,8 +295,8 @@ function entryFor(
  * with each DM activity line after the Event it follows, plus the awaiting Narration flag. Every
  * entry is built here from Player-safe fields; nothing raw passes through.
  */
-export function timeline(db: Queryable, viewer: string): Timeline {
-  const claimed = new Set(claimedBy(db, viewer))
+export function timeline(db: Queryable, browser: string): Timeline {
+  const claimed = new Set(claimedBy(db, browser))
   const party = db
     .select({ id: character.id, name: character.name, createdAt: character.createdAt })
     .from(character)
@@ -321,13 +321,13 @@ export function timeline(db: Queryable, viewer: string): Timeline {
     flushUntil(e.id)
     if (!reaches(e.audience, claimed)) continue
     const tag = tagFor(e.audience, e.createdAt, party)
-    for (const entry of entriesFor(e, shown, viewer))
+    for (const entry of entriesFor(e, shown, browser))
       entries.push(tag ? { ...entry, audience: tag } : entry)
   }
   flushUntil(Infinity)
   return {
     entries,
     awaitingSince: awaitingNarrationSince(db),
-    call: openCallView(db, viewer)
+    call: openCallView(db, browser)
   }
 }

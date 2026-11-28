@@ -1,4 +1,5 @@
 import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -70,7 +71,7 @@ describe('change notices', () => {
     play.openSession(campaignId)
     library
       .party(campaignId)
-      .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Wry.' })
+      .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Wry.' }, AS_DM)
 
     play.done(campaignId, SOLO_PLAYER)
 
@@ -95,7 +96,7 @@ describe('changed since last Session', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
     play.openSession(campaignId)
     attached = false
-    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' })
+    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' }, AS_DM)
 
     attached = true
     const opening = play.sessionStart(campaignId)
@@ -108,7 +109,7 @@ describe('changed since last Session', () => {
   it('tells the DM once: a later opening and the next channel event leave it out', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
     attached = false
-    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' })
+    library.party(campaignId).updateDetails(wren, { notes: 'Owes Tam a favour.' }, AS_DM)
     attached = true
     play.sessionStart(campaignId)
     play.openSession(campaignId)

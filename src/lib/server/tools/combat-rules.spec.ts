@@ -1,4 +1,5 @@
 import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -74,7 +75,8 @@ function refused(name: string, args: unknown = {}) {
 /** Wren: a Human Fighter, 12 HP, Con 14 with the Human bonus; proficient in Con saves (+4). */
 const addWren = () => addCharacter(library, campaignId, fighterDraft('Wren'))
 
-const sheet = (name: string) => playSheets(library.party(campaignId)).find((s) => s.name === name)!
+const sheet = (name: string) =>
+  playSheets(library.party(campaignId), AS_DM).find((s) => s.name === name)!
 const status = (name: string) => {
   const member = library
     .party(campaignId)

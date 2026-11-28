@@ -85,7 +85,7 @@ describe('an NPC’s voice', () => {
 
 describe('the Scene', () => {
   it('names a Place only once a Character knows it', () => {
-    expect(play.scene(campaignId, SOLO_PLAYER)).toMatchObject({
+    expect(play.scene(campaignId)).toMatchObject({
       place: { name: 'an unfamiliar place' },
       elsewhere: [{ name: 'Bram', whereabouts: 'an unfamiliar place' }]
     })
@@ -93,7 +93,7 @@ describe('the Scene', () => {
 
     ok('reveal', { of: 'place:the-docks', holders: ['char:wren'] })
     ok('reveal', { of: 'place:drowned-lantern', holders: ['char:bram'] })
-    expect(play.scene(campaignId, SOLO_PLAYER)).toMatchObject({
+    expect(play.scene(campaignId)).toMatchObject({
       place: { name: 'The Docks' },
       elsewhere: [{ whereabouts: 'Drowned Lantern' }]
     })
@@ -105,14 +105,12 @@ describe('the initiative order', () => {
     const started = ok('start_combat', { combatants: ['char:wren', 'npc:vizier-maul'] })
     ok('narrate', { text: 'Steel rings out.', call: started.pending_call })
 
-    const combat = play.scene(campaignId, SOLO_PLAYER).combat!
+    const combat = play.scene(campaignId).combat!
     expect(combat.order.map((c) => c.name)).toEqual(['a stranger'])
-    expect(JSON.stringify(play.scene(campaignId, SOLO_PLAYER))).not.toContain('Vizier Maul')
+    expect(JSON.stringify(play.scene(campaignId))).not.toContain('Vizier Maul')
     expect(JSON.stringify(play.timeline(campaignId, SOLO_PLAYER))).not.toContain('Vizier Maul')
 
     ok('reveal', { of: 'npc:vizier-maul', holders: ['char:wren'] })
-    expect(play.scene(campaignId, SOLO_PLAYER).combat!.order.map((c) => c.name)).toEqual([
-      'Vizier Maul'
-    ])
+    expect(play.scene(campaignId).combat!.order.map((c) => c.name)).toEqual(['Vizier Maul'])
   })
 })

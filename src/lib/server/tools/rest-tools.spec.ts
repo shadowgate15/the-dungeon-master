@@ -1,4 +1,5 @@
 import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
@@ -77,7 +78,8 @@ const addWren = () => addCharacter(library, campaignId, fighterDraft('Wren'))
 /** Ilyra: a High Elf Wizard (d6 Hit Die), two 1st-level slots, Arcane Recovery. */
 const addIlyra = () => addCharacter(library, campaignId, wizardDraft('Ilyra'))
 
-const sheet = (name: string) => playSheets(library.party(campaignId)).find((s) => s.name === name)!
+const sheet = (name: string) =>
+  playSheets(library.party(campaignId), AS_DM).find((s) => s.name === name)!
 const minute = () => ok('scene').minute as number
 const timeline = () => play.timeline(campaignId, SOLO_PLAYER)
 
@@ -254,7 +256,7 @@ describe('milestone levels', () => {
   it('refuses a level-up until the DM awards one, then takes exactly one', () => {
     const id = addWren()
     expect(sheet('Wren').levelUp).toBeNull()
-    expect(() => party().levelUp(id, {})).toThrow(/No level to take/)
+    expect(() => party().levelUp(id, {}, AS_DM)).toThrow(/No level to take/)
 
     ok('award_level', { characters: ['char:wren'] })
     expect(host.events(folder).at(-1)).toMatchObject({ kind: 'level_awarded' })
@@ -265,7 +267,7 @@ describe('milestone levels', () => {
     })
     ok('damage', { target: 'char:wren', amount: 3, type: 'slashing' })
 
-    party().levelUp(id, {})
+    party().levelUp(id, {}, AS_DM)
 
     expect(sheet('Wren').headline).toBe('Human Fighter 2')
     // d10 average 6 + Con 2 = 8 more HP, at most and now.
@@ -278,7 +280,7 @@ describe('milestone levels', () => {
       kind: 'change',
       summary: 'the Player levelled Wren up to level 2'
     })
-    expect(() => party().levelUp(id, {})).toThrow(/No level to take/)
+    expect(() => party().levelUp(id, {}, AS_DM)).toThrow(/No level to take/)
   })
 
   it('has a Wizard add two spells to the spellbook from the class list, up to the highest slot', () => {
@@ -294,9 +296,11 @@ describe('milestone levels', () => {
     // Already in the spellbook.
     expect(slugs).not.toContain('alarm')
 
-    expect(() => party().levelUp(id, { spells: ['sleep'] })).toThrow(/2 spells/)
-    expect(() => party().levelUp(id, { spells: ['sleep', 'cure-wounds'] })).toThrow(/cure-wounds/)
-    party().levelUp(id, { spells: ['sleep', 'shield'] })
+    expect(() => party().levelUp(id, { spells: ['sleep'] }, AS_DM)).toThrow(/2 spells/)
+    expect(() => party().levelUp(id, { spells: ['sleep', 'cure-wounds'] }, AS_DM)).toThrow(
+      /cure-wounds/
+    )
+    party().levelUp(id, { spells: ['sleep', 'shield'] }, AS_DM)
 
     expect(sheet('Ilyra').spellSlots).toEqual([{ level: 1, max: 3, spent: 0 }])
     expect(

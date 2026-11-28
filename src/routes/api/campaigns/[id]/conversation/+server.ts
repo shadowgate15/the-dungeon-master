@@ -6,8 +6,8 @@ import { DmAwayError } from '#lib/server/play/play.ts'
 import type { RequestHandler } from './$types'
 
 /** The creation conversation, oldest first: `{ messages }`, or 404 `{ error }`. */
-export const GET: RequestHandler = ({ params, locals }) =>
-  withCampaign(() => json({ messages: play.conversation(params.id, locals.browser) }))
+export const GET: RequestHandler = ({ params }) =>
+  withCampaign(() => json({ messages: play.conversation(params.id) }))
 
 /** The Player writes to the DM: 201 with the message, 400 when empty, 409 while the DM is away. */
 export const POST: RequestHandler = async ({ params, request, locals }) => {

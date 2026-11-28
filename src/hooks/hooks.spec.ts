@@ -1,4 +1,5 @@
 import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -121,7 +122,9 @@ describe('SessionStart', () => {
 
   it('tells the DM what changed since the last Session, once', async () => {
     const wren = addCharacter(server.library, campaignId, fighterDraft('Wren'))
-    server.library.party(campaignId).updateDetails(wren, { appearance: 'A scar across one brow.' })
+    server.library
+      .party(campaignId)
+      .updateDetails(wren, { appearance: 'A scar across one brow.' }, AS_DM)
     const start = async () =>
       (
         (await hook('session-start', { hook_event_name: 'SessionStart', source: 'startup' })) as {

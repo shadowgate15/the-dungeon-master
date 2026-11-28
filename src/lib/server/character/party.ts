@@ -25,6 +25,10 @@ import {
 } from './service'
 import { loadWizardRules } from './wizard-rules'
 
+/** Who writes a Character or Draft: a browser, which must hold its Claim, or the DM's own code. */
+export const AS_DM = Symbol('the DM')
+export type Writer = string | typeof AS_DM
+
 /** An edit only the DM may make while no DM is at the table to make it. */
 export class DmOnlyEditError extends Error {}
 
@@ -195,11 +199,11 @@ export function createParty(
   }
 
   /**
-   * Refuses a write from a browser that does not hold the Claim, the Host included. Without a
-   * `browser` the write is the DM's own (its tools), which no Claim gates.
+   * Refuses a write from a browser that does not hold the Claim, the Host included. The DM's own
+   * writes (`AS_DM`) pass: no Claim gates them.
    */
-  function requireClaim(id: string, browser: string | undefined) {
-    if (browser === undefined) return
+  function requireClaim(id: string, browser: Writer) {
+    if (browser === AS_DM) return
     const target = claimable(id)
     if (target.holder !== browser) {
       throw new ClaimRefusedError(`${target.name || 'This Character'} is not yours: Claim it first`)
@@ -370,12 +374,12 @@ export function createParty(
     },
 
     /** Replaces the stored draft. Incomplete is fine: a draft is unsaved by definition. */
-    writeDraft(id: string, value: DraftWrite, browser?: string): void {
+    writeDraft(id: string, value: DraftWrite, browser: Writer): void {
       requireClaim(id, browser)
       write(id, value)
     },
 
-    discardDraft(id: string, browser?: string): void {
+    discardDraft(id: string, browser: Writer): void {
       requireClaim(id, browser)
       const deleted = db.delete(characterDraft).where(eq(characterDraft.id, id)).returning().get()
       if (!deleted) throw new DraftNotFoundError('Character draft not found')
@@ -385,7 +389,7 @@ export function createParty(
      * Writes the draft, then saves it into the Party and removes it, in one transaction. Refused,
      * keeping the draft, unless every step is valid.
      */
-    saveDraft(id: string, value: DraftWrite, browser?: string): Character {
+    saveDraft(id: string, value: DraftWrite, browser: Writer): Character {
       requireClaim(id, browser)
       return db.transaction(() => {
         write(id, value)
@@ -409,7 +413,7 @@ export function createParty(
      * slots, coin, inventory), so once the Campaign has begun it is refused: play state changes only
      * through the DM's tools.
      */
-    updateCharacter(id: string, draft: CharacterDraft, browser?: string): Character {
+    updateCharacter(id: string, draft: CharacterDraft, browser: Writer): Character {
       requireClaim(id, browser)
       if (begun()) {
         throw new DmOnlyEditError(
@@ -440,7 +444,7 @@ export function createParty(
     levelUp(
       id: string,
       picks: { cantrips?: string[]; spells?: string[] },
-      browser?: string
+      browser: Writer
     ): Character {
       requireClaim(id, browser)
       return db.transaction(() => {
@@ -488,7 +492,7 @@ export function createParty(
      * Edits a Character's notes, personality, appearance or backstory, leaving play state alone.
      * Backstory after Begin is the DM's while the DM is away.
      */
-    updateDetails(id: string, details: CharacterDetails, browser?: string): Character {
+    updateDetails(id: string, details: CharacterDetails, browser: Writer): Character {
       requireClaim(id, browser)
       const fields = (Object.keys(DETAIL_LIMITS) as (keyof CharacterDetails)[]).filter(
         (f) => details[f] !== undefined

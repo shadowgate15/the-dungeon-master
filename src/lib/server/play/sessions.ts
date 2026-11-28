@@ -135,8 +135,8 @@ export function sessionsView(db: Queryable, last?: number) {
  * The Player's Session history: each closed Session with a summary, newest first. It reads only
  * summaries, which are Player-safe, so it cannot leak.
  */
-export function sessionHistory(db: Queryable, viewer: string): SessionHistory {
-  const claimed = new Set(claimedBy(db, viewer))
+export function sessionHistory(db: Queryable, browser: string): SessionHistory {
+  const claimed = new Set(claimedBy(db, browser))
   return {
     sessions: db
       .select()

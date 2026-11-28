@@ -1,4 +1,5 @@
 import { emptyDraft, type CharacterDraft } from '#lib/character/draft.ts'
+import { AS_DM } from '#lib/server/character/party.ts'
 import type { CampaignLibrary } from '../campaign/library'
 
 /** A Human Fighter (Acolyte, standard array) with every wizard step answered. For tests. */
@@ -70,5 +71,5 @@ export function addCharacter(
 ): string {
   const party = library.party(campaignId)
   const { id } = party.startDraft()
-  return party.saveDraft(id, { draft, step: 'review' }).id
+  return party.saveDraft(id, { draft, step: 'review' }, AS_DM).id
 }

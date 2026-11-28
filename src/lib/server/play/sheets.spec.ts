@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { AS_DM } from '#lib/server/character/party.ts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../../../testing/temp-dir'
 import { testLibrary } from '../../../testing/library'
@@ -19,13 +20,13 @@ afterEach(() => library.close())
 
 describe('play sheets', () => {
   it('are empty for a Party with no Characters', () => {
-    expect(playSheets(library.party(campaignId))).toEqual([])
+    expect(playSheets(library.party(campaignId), AS_DM)).toEqual([])
   })
 
   it('show a saved Fighter in play: HP, AC, abilities, attacks, slots, features and inventory', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
 
-    const [sheet] = playSheets(library.party(campaignId))
+    const [sheet] = playSheets(library.party(campaignId), AS_DM)
 
     expect(sheet).toMatchObject({
       id: wren,
@@ -55,13 +56,17 @@ describe('play sheets', () => {
 
   it('carry the details the Player edits in play: notes, personality, appearance and the backstory', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
-    library.party(campaignId).updateDetails(wren, {
-      notes: 'Owes Tam a favour',
-      personality: 'Wry',
-      appearance: 'A scar over one eye'
-    })
+    library.party(campaignId).updateDetails(
+      wren,
+      {
+        notes: 'Owes Tam a favour',
+        personality: 'Wry',
+        appearance: 'A scar over one eye'
+      },
+      AS_DM
+    )
 
-    const [sheet] = playSheets(library.party(campaignId))
+    const [sheet] = playSheets(library.party(campaignId), AS_DM)
 
     expect(sheet.details).toMatchObject({
       notes: 'Owes Tam a favour',

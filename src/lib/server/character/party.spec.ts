@@ -5,7 +5,7 @@ import { testLibrary } from '../../../testing/library'
 import { emptyDraft, type CharacterDraft } from '#lib/character/draft.ts'
 import type { CampaignLibrary } from '../campaign/library'
 import { CharacterValidationError } from './service'
-import { DraftNotFoundError } from './party'
+import { AS_DM, DraftNotFoundError } from './party'
 
 let home: string
 let root: string
@@ -54,7 +54,7 @@ describe('Party', () => {
   it('keeps a draft with the Campaign, with its step, across a reopen', () => {
     const party = library.party(campaignId)
     const { id } = party.startDraft()
-    party.writeDraft(id, { draft: { ...emptyDraft(), name: 'Wren' }, step: 'abilities' })
+    party.writeDraft(id, { draft: { ...emptyDraft(), name: 'Wren' }, step: 'abilities' }, AS_DM)
     library.close()
 
     const reopened = testLibrary({ home }).party(campaignId)
@@ -74,7 +74,7 @@ describe('Party', () => {
     const { id } = party.startDraft()
     const incomplete = { ...fighter(), baseScores: { ...fighter().baseScores, cha: null } }
 
-    expect(() => party.saveDraft(id, { draft: incomplete, step: 'review' })).toThrow(
+    expect(() => party.saveDraft(id, { draft: incomplete, step: 'review' }, AS_DM)).toThrow(
       CharacterValidationError
     )
     expect(party.list()).toEqual([expect.objectContaining({ kind: 'draft', id })])
@@ -84,7 +84,7 @@ describe('Party', () => {
     const party = library.party(campaignId)
     const { id } = party.startDraft()
 
-    const saved = party.saveDraft(id, { draft: fighter(), step: 'review' })
+    const saved = party.saveDraft(id, { draft: fighter(), step: 'review' }, AS_DM)
 
     expect(saved).toMatchObject({ name: 'Brannoch', campaignId, status: 'alive', currentHp: 12 })
     expect(party.list()).toEqual([
@@ -102,16 +102,20 @@ describe('Party', () => {
   it('discards a draft', () => {
     const party = library.party(campaignId)
     const { id } = party.startDraft()
-    party.discardDraft(id)
+    party.discardDraft(id, AS_DM)
     expect(party.list()).toEqual([])
-    expect(() => party.discardDraft(id)).toThrow(DraftNotFoundError)
+    expect(() => party.discardDraft(id, AS_DM)).toThrow(DraftNotFoundError)
   })
 
   it('edits a saved Character from its wizard draft', () => {
     const party = library.party(campaignId)
-    const saved = party.saveDraft(party.startDraft().id, { draft: fighter(), step: 'review' })
+    const saved = party.saveDraft(
+      party.startDraft().id,
+      { draft: fighter(), step: 'review' },
+      AS_DM
+    )
 
-    party.updateCharacter(saved.id, fighter({ name: 'Bran' }))
+    party.updateCharacter(saved.id, fighter({ name: 'Bran' }), AS_DM)
 
     expect(party.character(saved.id)).toMatchObject({ draft: { name: 'Bran' } })
   })
@@ -132,7 +136,7 @@ describe('Party', () => {
       baseScores: { str: 18, dex: 14, con: 13, int: 12, wis: 8, cha: 6 }
     })
 
-    const saved = party.saveDraft(party.startDraft().id, { draft, step: 'review' })
+    const saved = party.saveDraft(party.startDraft().id, { draft, step: 'review' }, AS_DM)
 
     expect(party.character(saved.id).character).toMatchObject({
       abilityMethod: 'roll',
@@ -158,7 +162,7 @@ describe('Party', () => {
       )
     })
 
-    const saved = party.saveDraft(party.startDraft().id, { draft, step: 'review' })
+    const saved = party.saveDraft(party.startDraft().id, { draft, step: 'review' }, AS_DM)
 
     expect(party.character(saved.id).character).toMatchObject({
       customBackgroundName: 'Wanderer',

@@ -191,30 +191,29 @@ export function createPlay({
       channels.send(folder, request)
     },
 
-    /** The Scene as the Player's rail shows it. */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the Scene stays unfiltered
-    scene(campaignId: string, _viewer: string): SceneView {
+    /** The Scene as the Player's rail shows it: the same for every browser. */
+    scene(campaignId: string): SceneView {
       return library.record(campaignId).scene()
     },
 
-    /** The Journal as `viewer`'s Player sees it. */
-    journal(campaignId: string, viewer: string) {
-      return library.record(campaignId).journal(viewer)
+    /** The Journal as `browser` sees it. */
+    journal(campaignId: string, browser: string) {
+      return library.record(campaignId).journal(browser)
     },
 
-    /** The read-only Session history as `viewer`'s Player sees it. */
-    sessionHistory(campaignId: string, viewer: string) {
-      return library.record(campaignId).sessionHistory(viewer)
+    /** The read-only Session history as `browser` sees it. */
+    sessionHistory(campaignId: string, browser: string) {
+      return library.record(campaignId).sessionHistory(browser)
     },
 
-    /** The Party's play sheets as `viewer`'s Player sees them. */
-    sheets(campaignId: string, viewer: string) {
-      return playSheets(library.party(campaignId), viewer)
+    /** The Party's play sheets as `browser` sees them. */
+    sheets(campaignId: string, browser: string) {
+      return playSheets(library.party(campaignId), browser)
     },
 
-    /** Every Party Character with its Claim as `viewer`'s browser sees it (never by whom). */
-    claims(campaignId: string, viewer: string) {
-      return library.party(campaignId).claims(viewer)
+    /** Every Party Character with its Claim as `browser` sees it (never by whom). */
+    claims(campaignId: string, browser: string) {
+      return library.party(campaignId).claims(browser)
     },
 
     /** The browser Claims a Character nobody holds; refused for a taken one, the Host's browser included. */
@@ -258,15 +257,14 @@ export function createPlay({
       claimsChanged(campaignId, character, (name) => `${name} rejoined the Party.`)
     },
 
-    /** The DM-pane conversation as `viewer`'s Player sees it. */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the pane is not per Claim
-    conversation(campaignId: string, _viewer: string) {
+    /** The DM-pane conversation: the same for every browser. */
+    conversation(campaignId: string) {
       return library.conversation(campaignId).list()
     },
 
-    /** The open Floor with `viewer`'s returned drafts, to read: it works with the DM away. */
-    openFloor(campaignId: string, viewer: string) {
-      return library.floor(campaignId).current(viewer)
+    /** The open Floor with `browser`'s returned drafts, to read: it works with the DM away. */
+    openFloor(campaignId: string, browser: string) {
+      return library.floor(campaignId).current(browser)
     },
 
     /**
@@ -377,8 +375,8 @@ export function createPlay({
     },
 
     /** The Player's timeline and whether the DM is working on a turn. */
-    timeline(campaignId: string, viewer: string): Timeline {
-      return library.record(campaignId).timeline(viewer)
+    timeline(campaignId: string, browser: string): Timeline {
+      return library.record(campaignId).timeline(browser)
     }
   }
 }

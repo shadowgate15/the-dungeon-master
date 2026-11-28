@@ -15,7 +15,7 @@ export const load: PageServerLoad = ({ params, locals }) => {
     sheets: play.sheets(entry.id, locals.browser),
     floor: play.openFloor(entry.id, locals.browser),
     timeline: play.timeline(entry.id, locals.browser),
-    scene: play.scene(entry.id, locals.browser),
+    scene: play.scene(entry.id),
     journal: play.journal(entry.id, locals.browser),
     // Permission prompts are the Host's to answer: a remote browser is never sent one.
     permission: locals.browser === SOLO_PLAYER ? permissions.pending(entry.id) : null,

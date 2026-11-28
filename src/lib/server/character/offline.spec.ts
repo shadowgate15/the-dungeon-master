@@ -5,7 +5,7 @@ import { testLibrary } from '../../../testing/library'
 import type { CampaignLibrary } from '../campaign/library'
 import { campaign, character, event } from '../db/schema'
 import { addCharacter, fighterDraft } from './test-characters'
-import { DmOnlyEditError } from './party'
+import { AS_DM, DmOnlyEditError } from './party'
 
 let library: CampaignLibrary
 let folder: string
@@ -50,11 +50,15 @@ describe('allowed offline', () => {
     begin()
     db().update(character).set({ currentHp: 3 }).run()
 
-    library.party(campaignId).updateDetails(wren, {
-      notes: 'Owes Tam a favour.',
-      personality: 'Wry.',
-      appearance: 'A scar across one brow.'
-    })
+    library.party(campaignId).updateDetails(
+      wren,
+      {
+        notes: 'Owes Tam a favour.',
+        personality: 'Wry.',
+        appearance: 'A scar across one brow.'
+      },
+      AS_DM
+    )
 
     expect(row(wren)).toMatchObject({
       notes: 'Owes Tam a favour.',
@@ -74,7 +78,7 @@ describe('allowed offline', () => {
     const second = addCharacter(library, campaignId, fighterDraft('Wren'))
     begin()
 
-    library.party(campaignId).updateDetails(second, { notes: 'The younger one.' })
+    library.party(campaignId).updateDetails(second, { notes: 'The younger one.' }, AS_DM)
 
     expect(changes().at(-1)).toMatchObject({ data: { handle: 'char:wren-2' } })
   })
@@ -88,7 +92,7 @@ describe('allowed offline', () => {
   it('logs offline edits in no Session, even with an earlier Session left open', () => {
     leftSession()
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
-    library.party(campaignId).updateDetails(wren, { notes: 'Lost her map.' })
+    library.party(campaignId).updateDetails(wren, { notes: 'Lost her map.' }, AS_DM)
     library.saveSeed(campaignId, { name: 'Ember Road', premise: 'A caravan road' })
 
     expect(changes().map((e) => e.sessionId)).toEqual([null, null, null])
@@ -127,7 +131,7 @@ describe('allowed offline', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
     library
       .party(campaignId)
-      .updateCharacter(wren, { ...fighterDraft('Wren'), backstory: 'Raised by monks.' })
+      .updateCharacter(wren, { ...fighterDraft('Wren'), backstory: 'Raised by monks.' }, AS_DM)
     expect(row(wren).backstory).toBe('Raised by monks.')
   })
 })
@@ -137,7 +141,7 @@ describe('DM-only, refused offline', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
     begin()
     expect(() =>
-      library.party(campaignId).updateDetails(wren, { backstory: 'Secretly a princess.' })
+      library.party(campaignId).updateDetails(wren, { backstory: 'Secretly a princess.' }, AS_DM)
     ).toThrow(DmOnlyEditError)
     expect(row(wren).backstory).toBeNull()
   })
@@ -149,7 +153,7 @@ describe('DM-only, refused offline', () => {
     expect(() =>
       library
         .party(campaignId)
-        .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Grim.' })
+        .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Grim.' }, AS_DM)
     ).toThrow(DmOnlyEditError)
     expect(row(wren)).toMatchObject({ currentHp: 3, personality: null })
   })
@@ -162,7 +166,7 @@ describe('DM-only, refused offline', () => {
     expect(() =>
       library
         .party(campaignId)
-        .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Grim.' })
+        .updateCharacter(wren, { ...fighterDraft('Wren'), personality: 'Grim.' }, AS_DM)
     ).toThrow(DmOnlyEditError)
     expect(row(wren)).toMatchObject({ currentHp: 3 })
   })
@@ -171,7 +175,7 @@ describe('DM-only, refused offline', () => {
     const wren = addCharacter(library, campaignId, fighterDraft('Wren'))
     begin()
     attached = true
-    library.party(campaignId).updateDetails(wren, { backstory: 'Raised by monks.' })
+    library.party(campaignId).updateDetails(wren, { backstory: 'Raised by monks.' }, AS_DM)
     expect(row(wren).backstory).toBe('Raised by monks.')
   })
 })
