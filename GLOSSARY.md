@@ -7,7 +7,7 @@ An AI Dungeon Master for D&D 5e, run by a Claude Code session. Deterministic cod
 ### The table
 
 **Player**:
-A human at the table who controls one or more of a Campaign's Characters. A Player is never a Holder: what a Player can see comes from the Beliefs of the Characters they control.
+A human at the table who controls one or more of a Campaign's Characters. A Player has no record of their own: they are known only by the Characters they have Claimed from their browser. A Player is never a Holder: what a Player can see comes from the Beliefs of the Characters they control.
 _Avoid_: User, gamer
 
 **DM**:
@@ -23,8 +23,12 @@ A Player's hero in one Campaign, built at level 1 from the D&D 5e SRD 5.1. It st
 _Avoid_: PC, player character sheet, hero, avatar
 
 **Controlling Player**:
-The one Player who decides what a Character does. Every Character has exactly one, and control can pass to another Player. The DM never controls a Character: anyone the DM runs, even a companion who travels with the Party, is an NPC.
+The one Player who decides what a Character does: whoever holds its Claim right now. A Character has at most one, and control passes when the Claim is let go or released. The DM never controls a Character: anyone the DM runs, even a companion who travels with the Party, is an NPC.
 _Avoid_: Owner, author
+
+**Claim**:
+A Player taking control of a Character from their browser. One browser holds a Character's Claim at a time, until its Player lets go, the Host releases it, or the Session closes; a Claim on a Draft survives the Session's close. An unclaimed Character stays in the Party but makes no Declarations and is left out of the Floor. Its rolls are made by code and its Combat turns pass; the DM never chooses for it.
+_Avoid_: Seat, login, lock
 
 **Character status**:
 Whether a Character is alive, dead or departed. Death is a state the story can reverse, so a dead Character stays in the Party. Departed means its Controlling Player took it out of play; it stays on record, read-only, and can rejoin. Unconscious, dying and other conditions are play state, not status.
@@ -128,7 +132,7 @@ The Player's act that closes the open Session. The DM narrates a closing moment,
 _Avoid_: Quit, save, end sitting
 
 **Session summary**:
-A short, past-tense account of what the Characters did and learned in one Session, plus its **open threads**: the unresolved matters the Characters know about. The DM writes it as the Session closes. It holds only what the Characters know, so it can be shown to the Players, and it is read-only to them. A Session in which nothing was narrated has none.
+A short, past-tense account of what the Characters did and learned in one Session, plus its **open threads**: the unresolved matters the Characters know about. The DM writes it as the Session closes. It reaches the whole Party, leaves out what was passed to only some Characters, and is read-only to the Players. A Session has one, or none if nothing was narrated.
 _Avoid_: Rolling summary, log, notes, previously
 
 **Scene**:
@@ -140,7 +144,7 @@ What a Player says one of their Characters does or says, in free text or by clic
 _Avoid_: Action, command, input, move, turn
 
 **Floor**:
-The DM waiting on the Players' Declarations. Out of Combat it is open to every Character in the Scene; in Combat, only to the Character whose turn it is. Until it closes, the Declarations on it can be added to, edited or withdrawn, and the DM hears none of them. It closes when every Player with a Character in the Scene has said they are done; it never times out. The DM then answers the whole Floor at once, in one Narration. A Floor closed with no Declarations hands the DM the initiative.
+The DM waiting on the Players' Declarations. Out of Combat it is open to every Character in the Scene; in Combat, only to the Character whose turn it is. Until it closes, the Declarations on it can be added to, edited or withdrawn, and the DM hears none of them. It closes when every Player with a Claimed Character in the Scene has said they are done; it never times out. The DM then answers the whole Floor at once, in one Narration. A Floor closed with no Declarations hands the DM the initiative.
 _Avoid_: Round (that is Combat's), batch, queue, turn
 
 **Check**:
@@ -148,7 +152,7 @@ A d20 roll plus a Character's modifier for one skill or saving throw, against a 
 _Avoid_: Roll request, skill roll, test
 
 **Call**:
-The DM's open request to a Player: a Check or Roll sequence to roll, or a question, optionally with choices. One Call can ask for different rolls from several Characters at once, and the DM continues only once all are answered. It is kept in the Scene, so it survives a reload. Answering it lets the DM continue; a Floor closed with Declarations on it withdraws it.
+The DM's open request to a Player: a Check or Roll sequence to roll, or a question, optionally with choices. One Call can ask for different rolls from several Characters at once, and the DM continues only once all are answered. It asks only Characters in the Scene: to ask one who is elsewhere, the spotlight moves there first. It is kept in the Scene, so it survives a reload. Answering it lets the DM continue; a Floor closed with Declarations on it withdraws it.
 _Avoid_: Prompt, pending roll, modal, interrupt
 
 **Roll sequence**:
@@ -164,8 +168,12 @@ A faceless combatant that exists only for one Combat, made from an SRD stat bloc
 _Avoid_: Monster, mob, enemy, minion
 
 **Narration**:
-The prose the DM sends to the Players: description, outcome, or an NPC speaking in their own voice.
+The prose the DM sends to the Players: description, outcome, or an NPC speaking in their own voice. It reaches only its Audience.
 _Avoid_: Reply, response, output, message
+
+**Audience**:
+The Characters a Narration, Declaration, Call, Session summary or other entry of play reaches. By default it is the Party when the entry is written, and it never changes afterwards. A Narration the DM narrows to some Characters is a passed note. A Player sees an entry when its Audience includes a Character they have Claimed.
+_Avoid_: Recipients, viewers, visibility, channel
 
 **Recap**:
 The Narration that opens a Session of a begun Campaign: a few sentences, written fresh in the DM's voice from recent Session summaries, that recall where things stand and hand the floor back to the Players. It moves no time and answers no Declaration. The first Session after Begin has none.
@@ -256,7 +264,7 @@ What one Holder believes. It points at something in the World layer (a Fact, an 
 _Avoid_: Knowledge, memory, secret, clue
 
 **Reveal**:
-The DM making Holders learn something, which creates their Beliefs. By default the Holders are the Characters present in the Scene, and the DM can narrow or widen them. One Holder telling another is a Reveal with a source.
+The DM making Holders learn something, which creates their Beliefs. By default the Holders are the Characters present in the Scene, and the DM can narrow or widen them. It is separate from a Narration's Audience: hearing something is not learning it. One Holder telling another is a Reveal with a source.
 _Avoid_: Discover, share, unlock
 
 **Journal**:
