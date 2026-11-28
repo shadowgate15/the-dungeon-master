@@ -67,6 +67,12 @@ test('End Session closes the Session, and the next one opens on a recap', async 
   // The next Session: the DM reads the summary and recaps.
   dm = await startFakeDm({ folder, home: E2E_HOME })
   await expect(page.getByText('DM at the table')).toBeVisible()
+  // The Session's close lapsed Wren's Claim, so the browser takes a seat again.
+  const seat = page.getByRole('dialog', { name: 'Take a seat' })
+  dm.script({ on: 'claims' })
+  await seat.getByRole('button', { name: 'Claim' }).click()
+  await seat.getByRole('button', { name: 'Sit down' }).click()
+  await expect(seat).toBeHidden()
   const recall = await dm.call('sessions', { last: 2 })
   expect(recall.payload).toMatchObject({
     current: 2,

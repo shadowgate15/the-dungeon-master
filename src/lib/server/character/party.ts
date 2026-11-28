@@ -25,9 +25,10 @@ import {
 } from './service'
 import { loadWizardRules } from './wizard-rules'
 
-/** Who writes a Character or Draft: a browser, which must hold its Claim, or the DM's own code. */
-export const AS_DM = Symbol('the DM')
-export type Writer = string | typeof AS_DM
+import { AS_DM, type Writer } from './writer'
+
+// Kept in its own module so e2e helpers can name the DM without loading the server.
+export { AS_DM, type Writer }
 
 /** An edit only the DM may make while no DM is at the table to make it. */
 export class DmOnlyEditError extends Error {}

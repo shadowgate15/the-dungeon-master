@@ -1,5 +1,5 @@
 import { emptyDraft, type CharacterDraft } from '#lib/character/draft.ts'
-import { AS_DM } from '#lib/server/character/party.ts'
+import { AS_DM } from './writer'
 import type { CampaignLibrary } from '../campaign/library'
 
 /** A Human Fighter (Acolyte, standard array) with every wizard step answered. For tests. */

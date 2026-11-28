@@ -59,6 +59,10 @@ test('a browser with no Claim takes a seat, Claims a Character and plays a turn'
   await expect(seat.getByRole('button', { name: 'Sit down' })).toBeDisabled()
   await expect(page.getByRole('main', { name: 'Play console' })).toHaveAttribute('inert')
 
+  dm.script({
+    on: 'claims',
+    run: (event) => expect(event.content).toBe('Wren is now played by Host · Player of Wren')
+  })
   await seat.getByRole('button', { name: 'Claim' }).click()
   await expect(seat.getByRole('button', { name: 'Let go' })).toBeVisible()
   await seat.getByRole('button', { name: 'Sit down' }).click()
@@ -67,7 +71,7 @@ test('a browser with no Claim takes a seat, Claims a Character and plays a turn'
   dm.script({
     on: 'floor',
     run: async (event) => {
-      expect(event.content).toBe('[d1 Wren · player] I pick the lock.')
+      expect(event.content).toBe('[d1 Wren · Host · Player of Wren] I pick the lock.')
       await dm!.call('seed')
       await dm!.call('narrate', { text: 'The lock clicks open.' })
     }
@@ -91,6 +95,10 @@ test('a browser with no Claim takes a seat, Claims a Character and plays a turn'
   await expect(seat.getByRole('button', { name: 'Sit down' })).toBeDisabled()
 
   // Claiming again at the next Session, then letting go of the last Claim, brings the dialog back.
+  dm.script(
+    { on: 'claims' },
+    { on: 'claims', run: (event) => expect(event.content).toBe('Wren is unclaimed') }
+  )
   await seat.getByRole('button', { name: 'Claim' }).click()
   await seat.getByRole('button', { name: 'Sit down' }).click()
   await expect(seat).toBeHidden()
@@ -98,4 +106,5 @@ test('a browser with no Claim takes a seat, Claims a Character and plays a turn'
   await seat.getByRole('button', { name: 'Let go' }).click()
   await expect(seat).toBeVisible()
   await expect(seat.getByRole('button', { name: 'Sit down' })).toBeDisabled()
+  await dm.settled()
 })
