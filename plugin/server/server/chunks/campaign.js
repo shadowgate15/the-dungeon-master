@@ -4536,9 +4536,10 @@ function createDmChannels(library) {
 		};
 	} });
 }
-// src/lib/server/character/party.ts
+// src/lib/server/character/writer.ts
 /** Who writes a Character or Draft: a browser, which must hold its Claim, or the DM's own code. */
 var AS_DM = Symbol("the DM");
+// src/lib/server/character/party.ts
 /** An edit only the DM may make while no DM is at the table to make it. */
 var DmOnlyEditError = class extends Error {};
 var DETAIL_LIMITS = {
