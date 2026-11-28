@@ -272,6 +272,20 @@ describe('Reveals outside the Narration Audience', () => {
     ])
   })
 
+  it('hints at a Reveal made before the turn’s Narration', () => {
+    ok('establish', { type: 'npc', name: 'Odo' })
+    ok('reveal', {
+      claim: 'Odo is a spy',
+      about: 'npc:odo',
+      holders: ['char:wren', 'char:ash']
+    })
+    ok('narrate', { text: 'Odo slips Wren a note.', to: ['char:wren'] })
+
+    expect(outside(ok('lint'))).toEqual([
+      { kind: 'reveal_outside_audience', holder: 'char:ash', belief: expect.any(Number) }
+    ])
+  })
+
   it('stays quiet when the Reveal stays inside the Audience, and still reveals to the Scene by default', () => {
     ok('establish', { type: 'npc', name: 'Odo' })
     ok('narrate', { text: 'Odo slips Wren a note.', to: ['char:wren'] })

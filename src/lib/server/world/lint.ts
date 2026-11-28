@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { and, asc, desc, eq, gt, inArray, isNull, lt } from 'drizzle-orm'
-import { belief, entity, event, fact, pageRevision } from '../db/schema'
+import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm'
+import { belief, entity, event, fact, floor, pageRevision } from '../db/schema'
 import { characterHolders } from '../knowledge/holders'
 import type { ToolContext } from '../tools/contract'
 import { linkTargets, renderLinks } from './links'
@@ -196,8 +196,8 @@ function pageText({ db }: ToolContext, handle: string): string | undefined {
 }
 
 /**
- * Reveals since the last lint whose new Beliefs belong to a Character the latest Narration
- * before the Reveal did not reach. Reveals keep their default Holders (ADR 0007); this only reads.
+ * Reveals since the last lint whose new Beliefs belong to a Character no Narration of the
+ * Reveal's turn reached. Reveals keep their default Holders (ADR 0007); this only reads.
  */
 function revealsOutsideAudience({ db }: ToolContext): LintFinding[] {
   const since = lastLint(db)?.id ?? 0
@@ -209,20 +209,30 @@ function revealsOutsideAudience({ db }: ToolContext): LintFinding[] {
     .orderBy(asc(event.id))
     .all()
   const findings: LintFinding[] = []
+  const closes = db
+    .select({ at: floor.closedAt })
+    .from(floor)
+    .where(eq(floor.state, 'closed'))
+    .all()
+    .map((f) => f.at!)
   for (const reveal of reveals) {
-    const narration = db
-      .select({ audience: event.audience })
+    // The Reveal's turn runs from the last closed Floor before it to the next one, so a Narration
+    // after the Reveal counts and the previous turn's doesn't.
+    const start = Math.max(-Infinity, ...closes.filter((at) => at <= reveal.createdAt))
+    const end = Math.min(Infinity, ...closes.filter((at) => at > reveal.createdAt))
+    const narrations = db
+      .select({ audience: event.audience, at: event.createdAt })
       .from(event)
       .where(
         and(
           eq(event.kind, 'narration'),
-          lt(event.id, reveal.id),
           sql`coalesce(json_extract(${event.data}, '$.recap'), 0) = 0`
         )
       )
-      .orderBy(desc(event.id))
-      .get()
-    if (!narration) continue
+      .all()
+      .filter((n) => n.at >= start && n.at < end)
+    if (!narrations.length) continue
+    const reached = new Set(narrations.flatMap((n) => n.audience))
     const ids = Array.isArray(reveal.data?.beliefs) ? (reveal.data.beliefs as number[]) : []
     if (!ids.length) continue
     const rows = db
@@ -232,7 +242,7 @@ function revealsOutsideAudience({ db }: ToolContext): LintFinding[] {
       .orderBy(asc(belief.id))
       .all()
     for (const row of rows) {
-      if (row.holder === null || narration.audience.includes(row.holder)) continue
+      if (row.holder === null || reached.has(row.holder)) continue
       findings.push({
         kind: 'reveal_outside_audience',
         holder: characters.get(row.holder) ?? '?',
