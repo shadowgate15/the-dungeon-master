@@ -87,6 +87,15 @@ describe('reads filtered by Claims', () => {
     expect(texts(HOST)).toContain('Rain falls.')
   })
 
+  it('leaves a departed Character out of what the Party hears meanwhile', async () => {
+    server.play.depart(campaignId, ash, GUEST)
+    await dm.call('narrate', { text: 'Rain falls.' })
+    server.play.rejoin(campaignId, ash, GUEST)
+
+    expect(texts(GUEST)).toEqual([])
+    expect(texts(HOST)).toEqual(['Rain falls.'])
+  })
+
   it('shows a Call only to a browser its Audience reaches', async () => {
     await dm.call('narrate', { text: 'Listen.', to: ['char:ash'], call: check })
 

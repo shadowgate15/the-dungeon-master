@@ -1,6 +1,6 @@
 import { handleKind } from '#lib/world/entity-types.ts'
 import { believedName, UNKNOWN_NPC } from '../knowledge/player-names'
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, ne, sql } from 'drizzle-orm'
 import type { HpState } from '#lib/play/hp-state.ts'
 import type { RollOutcome, Timeline, TimelineEntry } from '#lib/play/timeline.ts'
 import type { Queryable } from '../db/connect'
@@ -23,11 +23,15 @@ export type NewEvent = {
   audience?: string[]
 }
 
-/** The default Audience: every Party Character now, in the order they joined (ADR 0008). */
+/**
+ * The default Audience: the Party now, every Character that has not departed, in the order they
+ * joined (ADR 0008). A departed Character who Rejoins never hears what was said meanwhile.
+ */
 export function partyAudience(db: Queryable): string[] {
   return db
     .select({ id: character.id })
     .from(character)
+    .where(ne(character.status, 'departed'))
     .orderBy(sql`rowid`)
     .all()
     .map((c) => c.id)
