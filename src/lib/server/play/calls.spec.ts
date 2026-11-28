@@ -436,6 +436,37 @@ describe('an unclaimed Character in a Call', () => {
   })
 })
 
+describe('a question Call narrowed with `to`', () => {
+  const which = { kind: 'question', text: 'Which door?', choices: ['Left', 'Right'] }
+
+  it('asks only the browsers whose Characters it reaches, and completes on their answers', () => {
+    addFighter('Wren')
+    addFighter('Bram')
+    play.letGo(campaignId, idOf('Bram'), SOLO_PLAYER)
+    play.claim(campaignId, idOf('Bram'), GUEST)
+
+    call('narrate', { text: 'Psst, Bram.', to: ['char:bram'], call: which })
+
+    const asked = play.timeline(campaignId, GUEST).call!
+    expect(asked.parts.map((p) => p.own)).toEqual([true])
+    play.answer(campaignId, asked.id, asked.parts[0].id, 'Left', GUEST)
+
+    expect(heard).toHaveLength(1)
+    expect(heard[0].content).toBe('[Player of Bram] Left')
+  })
+
+  it('is passed by code when no browser Claims a Character it reaches', () => {
+    addFighter('Wren')
+    addFighter('Bram')
+    play.letGo(campaignId, idOf('Bram'), SOLO_PLAYER)
+
+    const { payload } = call('narrate', { text: 'Psst, Bram.', to: ['char:bram'], call: which })
+
+    expect(payload.call_result).toBe('[no one to answer] passed')
+    expect(play.timeline(campaignId, SOLO_PLAYER).awaitingSince).toEqual(expect.any(Number))
+  })
+})
+
 describe('a Call across browsers', () => {
   it('lets a browser roll only the parts of the Characters it holds', () => {
     addFighter('Wren')

@@ -6,7 +6,7 @@ import { campaign, character, declaration, floor, returnedDraft } from '../db/sc
 import { withdrawOpenCall } from '../play/calls'
 import { awaitingNarrationSince, logEvent, setAwaitingNarration } from '../play/log'
 import { currentTurn } from '../play/combat'
-import { characterRefs, inScene, scenePlace } from '../play/scene'
+import { characterRefs, inScene, inSceneCharacters, scenePlace } from '../play/scene'
 
 /** The Character can't put a Declaration on the Floor (unknown, dead or departed, not theirs). */
 export class DeclarationRefusedError extends Error {}
@@ -87,16 +87,16 @@ export function createFloor(db: Database, now: () => number = Date.now) {
     )
   }
 
-  /** The Players at the table: everyone with a Character in the Scene who can act. */
+  /** The browsers at the table: each Claims a Character in the Scene who can act. */
   function playersAtTable(): string[] {
-    const place = scenePlace(db)
-    const actors = db
-      .select()
-      .from(character)
-      .all()
-      .filter((c) => canAct(c) && inScene(place, c))
     // An unclaimed Character sits out.
-    return [...new Set(actors.map((c) => c.controllingPlayer).filter((p) => p !== null))]
+    return [
+      ...new Set(
+        inSceneCharacters(db)
+          .map((c) => c.controllingPlayer)
+          .filter((p) => p !== null)
+      )
+    ]
   }
 
   function cleanText(text: unknown): string {
@@ -141,25 +141,20 @@ export function createFloor(db: Database, now: () => number = Date.now) {
       .all()
   }
 
-  /** Who is at the table for `viewer`: each browser's in-Scene Characters, and the unclaimed. */
-  function table(viewer: string, done: string[]) {
-    const place = scenePlace(db)
-    const inPlay = db
-      .select()
-      .from(character)
-      .all()
-      .filter((c) => canAct(c) && inScene(place, c))
+  /** Who is at the table for `browser`: each browser's in-Scene Characters, and the unclaimed. */
+  function table(browser: string, done: string[]) {
+    const inPlay = inSceneCharacters(db)
     const byBrowser = new Map<string, TableBrowser>()
     for (const c of inPlay) {
-      const owner = c.controllingPlayer
-      if (owner === null) continue
-      const seat = byBrowser.get(owner) ?? {
-        own: owner === viewer,
+      const holder = c.controllingPlayer
+      if (holder === null) continue
+      const seat = byBrowser.get(holder) ?? {
+        own: holder === browser,
         characters: [],
-        done: done.includes(owner)
+        done: done.includes(holder)
       }
       seat.characters.push({ id: c.id, name: c.name })
-      byBrowser.set(owner, seat)
+      byBrowser.set(holder, seat)
     }
     return {
       browsers: [...byBrowser.values()],

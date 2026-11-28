@@ -3,7 +3,8 @@ import type { SceneView } from '#lib/play/scene.ts'
 import { and, asc, eq, gt, isNull } from 'drizzle-orm'
 import type { Queryable } from '../db/connect'
 import { hpState } from '#lib/play/hp-state.ts'
-import { campaign, entity, event, floor, npcCombat } from '../db/schema'
+import { canAct } from '#lib/character/acting.ts'
+import { campaign, character, entity, event, floor, npcCombat } from '../db/schema'
 import { playerCombat } from './combat'
 import { believedName, UNKNOWN_PLACE } from '../knowledge/player-names'
 import { characterRefs } from '../knowledge/holders'
@@ -56,6 +57,16 @@ function npcsAt(db: Queryable, place: string): EntityRow[] {
     .orderBy(entity.name)
     .all()
     .filter((e) => e.fields.whereabouts === place && e.fields.status !== 'dead')
+}
+
+/** The Characters in the Scene who can act: whom the Floor and a Call can ask. */
+export function inSceneCharacters(db: Queryable) {
+  const place = scenePlace(db)
+  return db
+    .select()
+    .from(character)
+    .all()
+    .filter((c) => canAct(c) && inScene(place, c))
 }
 
 /**

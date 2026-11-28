@@ -27,7 +27,7 @@ import { ToolError } from '../tools/contract'
 import { orderText, recordInitiative, spendTurnResource } from './combat'
 import { applyDeathSave, rollsDeathSaves } from './death'
 import { claimedBy, logEvent, partyAudience, reaches, setAwaitingNarration } from './log'
-import { characterRefs, inScene, scenePlace } from './scene'
+import { characterRefs, inScene, inSceneCharacters, scenePlace } from './scene'
 import { nextStep, rollStep, sequenceText } from './sequences'
 
 /**
@@ -200,7 +200,10 @@ export function openCall(
   const scene = scenePlace(db)
   const parts =
     !Array.isArray(input) && input.kind === 'question'
-      ? playersAtTable(db).map((player) => ({ player }))
+      ? // With no browser to ask, the one part is code's: it passes as the Call opens.
+        (askable(db, audience).length ? askable(db, audience) : [SOLO_PLAYER]).map((player) => ({
+          player
+        }))
       : (Array.isArray(input) ? input : [input]).flatMap((check) =>
           [check.character].flat().map((ref) => {
             const who = findCharacter(db, ref)
@@ -427,18 +430,19 @@ export function cancelPendingCall(db: Queryable, id: string, at: number) {
   }
 }
 
-/** The Players at the table: everyone with a Character who can act (solo play: one). */
-function playersAtTable(db: Queryable): string[] {
-  const players = new Set(
-    db
-      .select()
-      .from(character)
-      .all()
-      .filter(canAct)
-      .map((c) => c.controllingPlayer)
-      .filter((p) => p !== null)
-  )
-  return players.size ? [...players] : [SOLO_PLAYER]
+/**
+ * The browsers a Call with this Audience can ask: each Claims a Character in the Scene that the
+ * Audience reaches.
+ */
+function askable(db: Queryable, audience: readonly string[]): string[] {
+  return [
+    ...new Set(
+      inSceneCharacters(db)
+        .filter((c) => audience.includes(c.id))
+        .map((c) => c.controllingPlayer)
+        .filter((p) => p !== null)
+    )
+  ]
 }
 
 /**
@@ -520,14 +524,20 @@ const tag = (p: Answered, label: PlayerLabel) =>
 /** The DM's view of one answered part: who, what, the dice, the DC and the outcome. */
 function resultLine(p: Answered, label: PlayerLabel): string {
   const line = describePart(p, label)
-  return p.rolledByCode ? `${line} ${ROLLED_BY_CODE}` : line
+  return p.rolledByCode && p.characterId ? `${line} ${ROLLED_BY_CODE}` : line
 }
+
+/** Who answered a question part code passed: no browser could be asked. */
+const NO_ONE = 'no one to answer'
+
+/** A question part's answer when code passes it. */
+const PASSED = 'passed'
 
 function describePart(p: Answered, label: PlayerLabel): string {
   if (p.kind === 'reaction') return reactionLine(p, label)
   if (p.hitDice) return `${tag(p, label)} Hit Dice: ${hitDiceText(p.hitDice)}`
   if (p.sequence) return `${tag(p, label)} ${sequenceText(p.sequence, p.mode)}`
-  if (p.result === null) return `[${label(p.player)}] ${p.answer}`
+  if (p.result === null) return `[${p.rolledByCode ? NO_ONE : label(p.player)}] ${p.answer}`
   const r = p.result
   const dice = r.dice.length > 1 ? `${r.dice.join('/')} (${p.mode}) kept ${r.kept}` : `${r.kept}`
   const modifier = r.modifier >= 0 ? `+ ${r.modifier}` : `- ${-r.modifier}`
@@ -952,6 +962,17 @@ export function createCalls(db: Database, now: () => number = Date.now) {
           const { choices } = db.select().from(call).where(eq(call.id, callId)).get()!
           return chooseReaction(part, choices, PASS)
         }
+        if (!part.characterId) {
+          const { text: question } = db.select().from(call).where(eq(call.id, callId)).get()!
+          return {
+            values: { answer: PASSED },
+            event: {
+              kind: 'answer',
+              summary: `${NO_ONE}: ${PASSED}`,
+              data: { part: partId, player: null, question, text: PASSED }
+            }
+          }
+        }
         return rollPart(part, kind, dice, part.player)
       })
       const left = db.select().from(callPart).where(eq(callPart.id, partId)).get()
@@ -970,19 +991,19 @@ export function createCalls(db: Database, now: () => number = Date.now) {
       for (;;) {
         const open = openCallRow(db)
         if (!open) return result
+        const asked = askable(db, open.audience)
         const unanswered = db
-          .select({ part: callPart, owner: character.controllingPlayer })
+          .select({ part: callPart, holder: character.controllingPlayer })
           .from(callPart)
-          .innerJoin(character, eq(character.id, callPart.characterId))
+          .leftJoin(character, eq(character.id, callPart.characterId))
           .where(and(eq(callPart.callId, open.id), isNull(callPart.answeredAt)))
           .orderBy(asc(callPart.position))
           .all()
-        const outstanding = db
-          .select({ id: callPart.id })
-          .from(callPart)
-          .where(and(eq(callPart.callId, open.id), isNull(callPart.answeredAt)))
-          .all().length
-        const next = unanswered.find(({ owner }) => owner === null)
+        const outstanding = unanswered.length
+        // A question part is its browser's while that browser can still be asked.
+        const next = unanswered.find(({ part, holder }) =>
+          part.characterId ? holder === null : !asked.includes(part.player)
+        )
         if (!next || !(opening || outstanding === 1)) return result
         result = rollByCode(open.id, next.part.id, dice) ?? result
       }
