@@ -81,6 +81,24 @@ describe('session attached', () => {
   })
 })
 
+describe('server status', () => {
+  it('names every Campaign with a DM attached, for the launcher to check before a restart', async () => {
+    const status = async () => {
+      const res = await fetch(`${server.url}/api/bridge/status`, {
+        headers: { authorization: 'Bearer test-token' }
+      })
+      return res.json()
+    }
+    expect(await status()).toEqual({ attached: [] })
+
+    const dm = await dmIn(folder)
+    await eventually(async () => expect(await status()).toEqual({ attached: ['Ember Road'] }))
+
+    await dm.close()
+    await eventually(async () => expect(await status()).toEqual({ attached: [] }))
+  })
+})
+
 describe('one live session per Campaign', () => {
   it('refuses a second bridge for the same Campaign, and says why', async () => {
     const first = await dmIn(folder)

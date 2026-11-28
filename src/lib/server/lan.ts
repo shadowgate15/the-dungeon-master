@@ -21,29 +21,33 @@ function macLocalHostName(): string | undefined {
 
 /**
  * The URLs other devices on the network join at: each usable non-internal IPv4 address, plus
- * `<LocalHostName>.local` on macOS, which survives a DHCP change.
+ * `<LocalHostName>.local` on macOS, which survives a DHCP change. Once a LAN Campaign is recorded,
+ * each points at it.
  */
 export function joinUrls({
   port,
+  campaign,
   interfaces = os.networkInterfaces(),
   platform = process.platform,
   localHostName = macLocalHostName
 }: {
   port: number
+  campaign?: string
   interfaces?: NodeJS.Dict<os.NetworkInterfaceInfo[]>
   platform?: NodeJS.Platform
   localHostName?: () => string | undefined
 }): string[] {
+  const at = campaign ? `/campaigns/${encodeURIComponent(campaign)}` : ''
   const urls: string[] = []
   for (const [name, addresses] of Object.entries(interfaces)) {
     if (UNUSABLE_INTERFACE.test(name)) continue
     for (const info of addresses ?? []) {
       if (info.family !== 'IPv4' || info.internal || info.address.startsWith('169.254.')) continue
-      urls.push(`http://${info.address}:${port}`)
+      urls.push(`http://${info.address}:${port}${at}`)
     }
   }
   const hostName = platform === 'darwin' ? localHostName() : undefined
-  if (hostName) urls.push(`http://${hostName}.local:${port}`)
+  if (hostName) urls.push(`http://${hostName}.local:${port}${at}`)
   return urls
 }
 

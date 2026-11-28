@@ -192,7 +192,17 @@ const server = http.createServer(async (req, res) => {
     const { folder } = JSON.parse(body)
     fs.appendFileSync(path.join(home, 'registered.log'), folder + '\\n')
     res.writeHead(200, { 'content-type': 'application/json' })
+    // Recording the LAN Campaign rewrites the runtime file's join URLs to point at it.
+    const runtime = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8'))
+    if (runtime.mode === 'lan') {
+      runtime.joinUrls = runtime.joinUrls.map((url) => url.replace(/\\/campaigns\\/.*$/, '') + '/campaigns/c1')
+      fs.writeFileSync(path.join(home, 'runtime.json'), JSON.stringify(runtime))
+    }
     return res.end(JSON.stringify({ id: 'c1', name: 'Fixture', attached: fs.existsSync(path.join(home, 'attached')) }))
+  }
+  if (req.method === 'GET' && req.url === '/api/bridge/status') {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    return res.end(JSON.stringify({ attached: fs.existsSync(path.join(home, 'attached')) ? ['Fixture'] : [] }))
   }
   res.writeHead(404).end()
 })
@@ -492,8 +502,8 @@ describe('dm --lan', () => {
     const { stdout } = f.dm(['--lan'])
     const port = f.runtime()!.port
     const lines = stdout.split('\n')
-    expect(lines).toContain(`http://192.168.1.5:${port}`)
-    expect(lines).toContain(`http://fixture.local:${port}`)
+    expect(lines).toContain(`http://192.168.1.5:${port}/campaigns/c1`)
+    expect(lines).toContain(`http://fixture.local:${port}/campaigns/c1`)
     expect(stdout.match(/firewall/gi)).toHaveLength(1)
   })
 
@@ -556,6 +566,21 @@ describe('dm --lan', () => {
     fs.writeFileSync(path.join(f.home, 'attached'), '')
     const run = f.dm(['--lan'])
     expect(run.code).toBe(1)
+    expect(run.stderr).toMatch(/end the Session first/i)
+    expect(alive(local)).toBe(true)
+    expect(f.runtime()!.mode).toBe('local')
+  })
+
+  it('outside a Campaign folder refuses to restart into LAN mode while any Campaign is attached', async () => {
+    const f = await setup()
+    f.makeCampaign()
+    f.dm()
+    const local = f.runtime()!.pid
+    f.track(local)
+    fs.writeFileSync(path.join(f.home, 'attached'), '')
+    const run = f.dm(['--lan'], { cwd: f.tmp })
+    expect(run.code).toBe(1)
+    expect(run.stderr).toMatch(/Fixture/)
     expect(run.stderr).toMatch(/end the Session first/i)
     expect(alive(local)).toBe(true)
     expect(f.runtime()!.mode).toBe('local')

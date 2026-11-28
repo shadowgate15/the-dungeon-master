@@ -26,6 +26,19 @@ describe('joinUrls', () => {
     ])
   })
 
+  it('points each URL at the LAN Campaign once one is recorded', () => {
+    const interfaces = { en0: [v4('192.168.1.20')] } as unknown as Ifaces
+    expect(
+      joinUrls({
+        interfaces,
+        port: 4777,
+        platform: 'darwin',
+        localHostName: () => 'Hosts-Mac',
+        campaign: 'c1'
+      })
+    ).toEqual(['http://192.168.1.20:4777/campaigns/c1', 'http://Hosts-Mac.local:4777/campaigns/c1'])
+  })
+
   it('leaves out VPN, AirDrop, bridge, container and link-local interfaces', () => {
     const interfaces = {
       en0: [v4('10.0.0.5')],

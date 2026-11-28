@@ -249,11 +249,22 @@ async function register(runtime: Runtime, folder: string): Promise<RegisteredCam
   return (await response.json()) as RegisteredCampaign
 }
 
-/** Refuses a restart that would cut a live Session off. */
-function refuseRestartIfAttached(campaign: RegisteredCampaign) {
-  if (campaign.attached) {
+/**
+ * Refuses a restart that would cut a live Session off, in any Campaign. A server too old to answer
+ * `status` is asked about `folder` alone, when there is one.
+ */
+async function refuseRestartIfAttached(stale: Runtime, folder?: string) {
+  const response = await fetch(`http://127.0.0.1:${stale.port}/api/bridge/status`, {
+    headers: { authorization: `Bearer ${stale.token}` }
+  })
+  const attached = response.ok
+    ? ((await response.json()) as { attached: string[] }).attached
+    : folder
+      ? [await register(stale, folder)].filter((c) => c.attached).map((c) => c.name)
+      : []
+  if (attached.length > 0) {
     throw new LauncherError(
-      `${campaign.name} already has a DM session at the table. End the Session first.`
+      `${attached.join(', ')} already has a DM session at the table. End the Session first.`
     )
   }
 }
@@ -383,7 +394,7 @@ export async function runLauncher(
     }
     if (!fs.existsSync(campaignDatabasePath(cwd))) {
       // A Campaign is only ever created in the UI, so make sure there is one to point to.
-      const runtime = await ensureServer(ctx)
+      const runtime = await ensureServer(ctx, (stale) => refuseRestartIfAttached(stale))
       if (lan) {
         printJoinUrls(runtime)
         process.stdout.write('dm: Players can join once a Session is live.\n')
@@ -396,15 +407,15 @@ export async function runLauncher(
     const pluginId = enabledPluginId()
     // A stale server may still hold this Campaign's live session: ask it before restarting, since
     // the session's bridge only reconnects after the restart.
-    const runtime = await ensureServer(ctx, async (stale) =>
-      refuseRestartIfAttached(await register(stale, cwd))
-    )
+    const runtime = await ensureServer(ctx, (stale) => refuseRestartIfAttached(stale, cwd))
     const campaign = await register(runtime, cwd)
     refuseIfAttached(campaign)
     process.stdout.write(
       `dm: ${campaign.name} is at ${uiUrl(runtime.port)}/campaigns/${campaign.id}\n`
     )
-    printJoinUrls(runtime)
+    // Registering records the LAN Campaign, and the server rewrites its join URLs to point at it.
+    const rewritten = readRuntimeFile(ctx.home)
+    printJoinUrls(rewritten?.pid === runtime.pid ? rewritten : runtime)
     return await runClaude(pluginId, cwd, args)
   } catch (e) {
     if (e instanceof LauncherError) return fail(e.message)

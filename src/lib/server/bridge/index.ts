@@ -40,7 +40,9 @@ export const bridgeApi = createBridgeApi({
   sessions,
   permissions,
   play,
-  token
+  token,
+  // The launcher and the band read the join URLs from the runtime file.
+  onLanCampaign: () => announceServer()
 })
 
 /** The known localhost port, unless overridden for tests. */
@@ -52,7 +54,7 @@ lanAccess.set({ lan })
 
 /** What the UI shows about LAN mode: whether it is on, and where other devices join. */
 export function lanStatus() {
-  return { lan, joinUrls: lan ? joinUrls({ port }) : [] }
+  return { lan, joinUrls: lan ? joinUrls({ port, campaign: lanAccess.campaign }) : [] }
 }
 
 /** Writes the runtime file (port, token, pid, version, mode, join URLs) so the bridge and launcher find this server. */
@@ -63,7 +65,7 @@ export function announceServer() {
     pid: process.pid,
     version: DUNGEON_MASTER_VERSION || undefined,
     mode: lan ? 'lan' : 'local',
-    joinUrls: lan ? joinUrls({ port }) : []
+    joinUrls: lanStatus().joinUrls
   })
 }
 
