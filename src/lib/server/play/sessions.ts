@@ -62,6 +62,7 @@ export function closeSession(
     )
   }
   const written = hasNarration(db, target.id)
+  const live = target.id === currentSession(db)?.id
   db.update(session)
     .set({
       closedAt: at,
@@ -71,7 +72,8 @@ export function closeSession(
     })
     .where(eq(session.id, target.id))
     .run()
-  lapseClaims(db)
+  // Claims belong to the live Session; a catch-up close of an older one leaves them alone.
+  if (live) lapseClaims(db)
   return written
     ? { session: target.number, summarised: true }
     : {

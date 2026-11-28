@@ -270,10 +270,28 @@ describe('Claims lapse when a Session closes', () => {
     expect(standing()).toEqual(['free'])
   })
 
-  it('clears them on the catch-up close of an older Session', () => {
+  it('clears them as the next Session opens after one that stopped with Narration', () => {
     play.openSession(campaignId, 'bridge-1')
     ok('narrate', { text: 'The lock clicks open.' })
     play.openSession(campaignId, 'bridge-2')
+
+    expect(standing()).toEqual(['free'])
+  })
+
+  it('keeps Claims made in the live Session through the catch-up close of an older one', () => {
+    play.openSession(campaignId, 'bridge-1')
+    ok('narrate', { text: 'The lock clicks open.' })
+    play.openSession(campaignId, 'bridge-2')
+    play.claim(campaignId, wren, SOLO_PLAYER)
+
+    ok('close_session', { summary, threads: [], session: 1 })
+
+    expect(standing()).toEqual(['yours'])
+  })
+
+  it('clears them when the live Session is closed by its number', () => {
+    play.openSession(campaignId, 'bridge-1')
+    ok('narrate', { text: 'The lock clicks open.' })
 
     ok('close_session', { summary, threads: [], session: 1 })
 

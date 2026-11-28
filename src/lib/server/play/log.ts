@@ -145,7 +145,8 @@ export function lapseClaims(db: Queryable) {
  * The Session for a DM attaching through `bridge` (one per Claude Code session). A reconnect of
  * the same bridge keeps its Session, even one End Session closed. A new bridge opens the next
  * Session; an older open one stays open for its catch-up close, unless it has no Narration, in
- * which case it closes now with no summary. With no bridge, the current Session is reused.
+ * which case it closes now with no summary. Either way its Claims lapse. With no bridge, the
+ * current Session is reused.
  */
 export function openSession(
   db: Queryable,
@@ -160,12 +161,15 @@ export function openSession(
     const current = currentSession(db)
     if (current) return { id: current.id, number: current.number }
   }
-  for (const stale of db.select().from(session).where(isNull(session.closedAt)).all()) {
-    if (!hasNarration(db, stale.id)) {
-      db.update(session).set({ closedAt: at }).where(eq(session.id, stale.id)).run()
-      lapseClaims(db)
+  const stale = db.select().from(session).where(isNull(session.closedAt)).all()
+  for (const s of stale) {
+    if (!hasNarration(db, s.id)) {
+      db.update(session).set({ closedAt: at }).where(eq(session.id, s.id)).run()
     }
   }
+  // The stopped Sessions are over, even one still waiting for its catch-up close: their Claims
+  // lapse now, so the catch-up close leaves the new Session's Claims alone.
+  if (stale.length > 0) lapseClaims(db)
   const last = db
     .select({ number: session.number })
     .from(session)
