@@ -10,12 +10,11 @@
   import { actingCharacter, turnOf } from '#lib/play/combat.ts'
   import PermissionCard from '#lib/play/PermissionCard.svelte'
   import TakeASeat from '#lib/play/TakeASeat.svelte'
+  import { claimActions, createClaimsQuery, isSeated } from '#lib/play/claims.ts'
   import Timeline from '#lib/play/Timeline.svelte'
   import { createPermissionQuery, permissionActions } from '#lib/play/permission-client.ts'
   import {
     callActions,
-    claimActions,
-    createClaimsQuery,
     createFloorQuery,
     createSceneQuery,
     createSheetsQuery,
@@ -60,7 +59,7 @@
   )
   const seats = claimActions(() => data.campaign.id)
   // No Claim: the console waits, empty and dimmed, behind Take a seat.
-  const seated = $derived(claims.data.some((r) => r.claim === 'yours'))
+  const seated = $derived(isSeated(claims.data))
   let seatOpen = $state(false)
   $effect(() => {
     if (!seated) seatOpen = true

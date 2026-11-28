@@ -2,7 +2,7 @@
   import Alert from '#lib/ui/Alert.svelte'
   import Button from '#lib/ui/Button.svelte'
   import Dialog from '#lib/ui/Dialog.svelte'
-  import type { ClaimRow } from './claims'
+  import { isSeated, type ClaimRow } from './claims'
 
   type Props = {
     open: boolean
@@ -35,7 +35,7 @@
     onrelease
   }: Props = $props()
 
-  const seated = $derived(rows.some((r) => r.claim === 'yours'))
+  const seated = $derived(isSeated(rows))
 </script>
 
 <Dialog
@@ -52,7 +52,7 @@
         <span>{row.name}</span>
         {#if row.claim === 'yours'}
           <span class="flex items-center gap-2">
-            {#if ondepart}
+            {#if ondepart && row.kind === 'character'}
               <Button
                 size="sm"
                 variant="secondary"

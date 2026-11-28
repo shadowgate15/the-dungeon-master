@@ -95,19 +95,31 @@ export function createPlay({
    * Tells the DM which Characters a Claims change left with whom: one `claims` event that, like a
    * spotlight request, doesn't await Narration. Silent while no DM is at the table.
    */
-  function claimsChanged(campaignId: string, characterId: string) {
+  function claimsChanged(
+    campaignId: string,
+    characterId: string,
+    say: (name: string, holder: string | null) => string = (name, holder) =>
+      holder
+        ? `${name} is now played by ${library.labels(campaignId)(holder)}`
+        : `${name} is unclaimed`
+  ) {
     publish({ type: 'claims', campaign: campaignId })
     const folder = folderOf(campaignId)
     if (!channels.listening(folder)) return
-    const now = library.party(campaignId).claimOf(characterId)
+    const now = library.party(campaignId).holderOf(characterId)
     if (!now) return
-    const { name, holder } = now
-    channels.send(folder, {
-      content: holder
-        ? `${name} is now played by ${library.labels(campaignId)(holder)}`
-        : `${name} is unclaimed`,
-      meta: { kind: 'claims' }
-    })
+    channels.send(folder, { content: say(now.name, now.holder), meta: { kind: 'claims' } })
+  }
+
+  /**
+   * A browser lost a Character (Let go, Release or Depart): its open Declarations are withdrawn
+   * and the Floor re-checked, and if that left its Call part as the last one outstanding, code
+   * rolls it.
+   */
+  function lose(campaignId: string, characterId: string) {
+    settle(campaignId, library.floor(campaignId).lose(characterId))
+    const result = library.calls(campaignId).settleUnclaimed(dice(campaignId))
+    if (result) answered(campaignId, result)
   }
 
   function answered(campaignId: string, result: CallResult | null): { complete: boolean } {
@@ -215,16 +227,14 @@ export function createPlay({
     release(campaignId: string, character: string, browser: string): void {
       library.party(campaignId).release(character, browser)
       claimsChanged(campaignId, character)
+      lose(campaignId, character)
     },
 
     /** The browser gives up a Claim it holds. */
     letGo(campaignId: string, character: string, browser: string): void {
       library.party(campaignId).letGo(character, browser)
       claimsChanged(campaignId, character)
-      settle(campaignId, library.floor(campaignId).lose(character))
-      // Letting go may leave an unclaimed part as the last one outstanding: code rolls it.
-      const result = library.calls(campaignId).settleUnclaimed(dice(campaignId))
-      if (result) answered(campaignId, result)
+      lose(campaignId, character)
     },
 
     /**
@@ -232,28 +242,20 @@ export function createPlay({
      * Declarations withdrawn from the open Floor, and the DM told. Needs a live Session.
      */
     depart(campaignId: string, character: string, browser: string): void {
-      const folder = atTable(campaignId)
-      const party = library.party(campaignId)
-      const name = party.claims(browser).find((r) => r.id === character)?.name ?? 'A Character'
-      party.depart(character, browser)
-      publish({ type: 'claims', campaign: campaignId })
-      settle(campaignId, library.floor(campaignId).lose(character))
-      channels.send(folder, {
-        content: `${name} departed the Party and is no longer played.`,
-        meta: { kind: 'claims' }
-      })
+      atTable(campaignId)
+      library.party(campaignId).depart(character, browser)
+      claimsChanged(
+        campaignId,
+        character,
+        (name) => `${name} departed the Party and is no longer played.`
+      )
+      lose(campaignId, character)
     },
 
     /** A departed Character comes back and the browser Claims it, with or without a Session. */
     rejoin(campaignId: string, character: string, browser: string): void {
-      const party = library.party(campaignId)
-      const name = party.claims(browser).find((r) => r.id === character)?.name ?? 'A Character'
-      party.rejoin(character, browser)
-      publish({ type: 'claims', campaign: campaignId })
-      channels.send(folderOf(campaignId), {
-        content: `${name} rejoined the Party.`,
-        meta: { kind: 'claims' }
-      })
+      library.party(campaignId).rejoin(character, browser)
+      claimsChanged(campaignId, character, (name) => `${name} rejoined the Party.`)
     },
 
     /** The DM-pane conversation as `viewer`'s Player sees it. */

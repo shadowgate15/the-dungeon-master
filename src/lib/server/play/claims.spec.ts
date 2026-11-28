@@ -97,7 +97,10 @@ describe('Claims', () => {
       play.release(campaignId, wren, SOLO_PLAYER)
 
       expect(standing(GUEST)).toEqual([['Wren', 'free']])
-      expect(pushed).toEqual([{ type: 'claims', campaign: campaignId }])
+      expect(pushed).toEqual([
+        { type: 'claims', campaign: campaignId },
+        { type: 'floor', campaign: campaignId }
+      ])
     })
 
     it('refuses a Release from a browser that is not the Host', () => {
@@ -132,6 +135,19 @@ describe('Claims on Drafts and edits', () => {
     expect(play.claims(campaignId, SOLO_PLAYER)).toMatchObject([
       { kind: 'draft', id, claim: 'taken' }
     ])
+  })
+
+  it('lets the Host Release a Draft another browser holds, and offers it only to the Host', () => {
+    const { id } = party().startDraft({ player: GUEST })
+    expect(play.claims(campaignId, SOLO_PLAYER)[0]).toMatchObject({
+      claim: 'taken',
+      releasable: true
+    })
+    expect(play.claims(campaignId, GUEST)[0].releasable).toBeUndefined()
+
+    play.release(campaignId, id, SOLO_PLAYER)
+
+    expect(play.claims(campaignId, GUEST)).toMatchObject([{ kind: 'draft', id, claim: 'free' }])
   })
 
   it('keeps the creator’s Claim on the finished Character', () => {

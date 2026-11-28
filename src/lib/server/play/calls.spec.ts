@@ -405,6 +405,35 @@ describe('an unclaimed Character in a Call', () => {
     expect(openCall()).toBeNull()
     expect(heard).toHaveLength(1)
   })
+
+  it('is rolled by code when the Host Releases it as the last part outstanding', () => {
+    addFighter('Wren')
+    addFighter('Bram')
+    play.letGo(campaignId, idOf('Bram'), SOLO_PLAYER)
+    play.claim(campaignId, idOf('Bram'), GUEST)
+    call('narrate', { text: 'The guards turn.', call: [lockCheck, bramCheck] })
+    const { id, parts } = openCall()!
+    play.roll(campaignId, id, parts[0].id, SOLO_PLAYER)
+
+    play.release(campaignId, idOf('Bram'), SOLO_PLAYER)
+
+    expect(openCall()).toBeNull()
+    expect(heard).toHaveLength(1)
+    expect(heard[0].content.split('\n')[1]).toMatch(/\(unclaimed: rolled by code\)$/)
+  })
+
+  it('is rolled by code when it departs as the last part outstanding', () => {
+    addFighter('Wren')
+    addFighter('Bram')
+    call('narrate', { text: 'The guards turn.', call: [lockCheck, bramCheck] })
+    const { id, parts } = openCall()!
+    play.roll(campaignId, id, parts[0].id, SOLO_PLAYER)
+
+    play.depart(campaignId, idOf('Bram'), SOLO_PLAYER)
+
+    expect(openCall()).toBeNull()
+    expect(heard).toHaveLength(1)
+  })
 })
 
 describe('a Call across browsers', () => {

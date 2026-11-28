@@ -173,8 +173,14 @@ export function createParty(
     return mapped
   }
 
-  const claimOf = (holder: string | null, browser: string): ClaimRow['claim'] =>
+  const claimStateFor = (holder: string | null, browser: string): ClaimRow['claim'] =>
     holder === null ? 'free' : holder === browser ? 'yours' : 'taken'
+
+  /** The Host may Release a Character or Draft another browser holds. */
+  const releasable = (holder: string | null, browser: string) =>
+    browser === SOLO_PLAYER && claimStateFor(holder, browser) === 'taken'
+      ? { releasable: true as const }
+      : {}
 
   /** The Character or draft with this id, as the table to write its Claim to. */
   function claimable(id: string) {
@@ -210,10 +216,8 @@ export function createParty(
         kind: 'character' as const,
         id: c.id,
         name: c.name,
-        claim: claimOf(c.controllingPlayer, browser),
-        ...(browser === SOLO_PLAYER && claimOf(c.controllingPlayer, browser) === 'taken'
-          ? { releasable: true as const }
-          : {}),
+        claim: claimStateFor(c.controllingPlayer, browser),
+        ...releasable(c.controllingPlayer, browser),
         ...(c.status === 'departed' ? { departed: true as const } : {})
       }))
       const drafts = db
@@ -225,13 +229,14 @@ export function createParty(
           kind: 'draft' as const,
           id: d.id,
           name: (d.data as CharacterDraft).name.trim(),
-          claim: claimOf(d.controllingPlayer, browser)
+          claim: claimStateFor(d.controllingPlayer, browser),
+          ...releasable(d.controllingPlayer, browser)
         }))
       return [...saved, ...drafts]
     },
 
     /** A saved Character's name and the browser holding it now (null when unclaimed); null for a Draft. */
-    claimOf(id: string): { name: string; holder: string | null } | null {
+    holderOf(id: string): { name: string; holder: string | null } | null {
       const saved = db.select().from(character).where(eq(character.id, id)).get()
       return saved ? { name: saved.name, holder: saved.controllingPlayer } : null
     },

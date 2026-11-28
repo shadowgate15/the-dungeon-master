@@ -244,6 +244,19 @@ describe('Done per browser', () => {
     expect(heard[0].content).not.toContain('bar the door')
   })
 
+  it("withdraws a Released Character's Declarations and closes the Floor if the rest are Done", () => {
+    const { bram } = table()
+    library.floor(campaignId).send({ character: bram, text: 'I bar the door.', player: GUEST })
+    play.done(campaignId, SOLO_PLAYER)
+    expect(heard).toHaveLength(0)
+
+    play.release(campaignId, bram, SOLO_PLAYER)
+
+    expect(heard).toHaveLength(1)
+    expect(heard[0].meta).toMatchObject({ kind: 'floor' })
+    expect(heard[0].content).not.toContain('bar the door')
+  })
+
   it('withdraws Declarations on Let go but keeps waiting while a remaining browser is undecided', () => {
     const { bram } = table()
     library.floor(campaignId).send({ character: bram, text: 'I bar the door.', player: GUEST })
