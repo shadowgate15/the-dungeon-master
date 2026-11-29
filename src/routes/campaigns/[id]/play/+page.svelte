@@ -139,6 +139,27 @@
     ['scene', 'Scene']
   ] as const
   let pane = $state<(typeof panes)[number][0]>('story')
+  // Story-tab markers while another pane is selected: new Timeline entries since Story was last
+  // shown, and an open Call this browser answers. Neither ever changes the selected pane.
+  let seenEntries = $state(0)
+  $effect(() => {
+    if (pane === 'story') seenEntries = timeline.data.entries.length
+  })
+  const unread = $derived(pane !== 'story' && timeline.data.entries.length > seenEntries)
+  const callWaiting = $derived(
+    pane !== 'story' &&
+      seated &&
+      !archived &&
+      !!timeline.data.call?.parts.some((p) => p.own && !p.answered)
+  )
+  const tabLabel = (id: string, label: string) =>
+    id !== 'story'
+      ? label
+      : callWaiting
+        ? `${label}, Call waiting`
+        : unread
+          ? `${label}, unread Narration`
+          : label
   const paneClass = (id: string) => [
     pane === id ? 'flex' : 'hidden',
     'min-h-0 flex-1 flex-col lg:contents'
@@ -239,12 +260,20 @@
         id="pane-tab-{id}"
         type="button"
         aria-selected={pane === id}
+        aria-label={tabLabel(id, label)}
         aria-controls="pane-{id}"
         class={[
           'min-h-11 rounded-panel text-sm font-medium',
           pane === id ? 'bg-surface text-primary shadow-sm' : 'text-muted'
         ]}
-        onclick={() => (pane = id)}>{label}</button
+        onclick={() => (pane = id)}
+        >{label}{#if id === 'story' && callWaiting}<span
+            aria-hidden="true"
+            class="ml-1 rounded-full bg-primary px-1.5 py-0.5 text-xs text-white">Call waiting</span
+          >{:else if id === 'story' && unread}<span
+            aria-hidden="true"
+            class="ml-1 inline-block size-2 rounded-full bg-primary"
+          ></span>{/if}</button
       >
     {/each}
   </div>
