@@ -19,7 +19,8 @@ import {
   toPendingCall,
   toTable
 } from './audience'
-import { logEvent } from './log'
+import { cancelPendingCall, openCall, unattachedCalls } from './calls'
+import { logEvent, timeline } from './log'
 
 let library: CampaignLibrary
 let db: Database
@@ -173,6 +174,47 @@ describe('the Audience module', () => {
 
       settleCall(db, callId, toTable, { state: 'cancelled' })
       expect(stored(entry)!.audience).toEqual([wren, ash, late])
+    })
+
+    it('keeps a Call that waits across turns unsettled until it is attached', () => {
+      const newCall = (kind: 'check' | 'concentration', state: 'open' | 'pending') =>
+        db
+          .insert(call)
+          .values({
+            campaignId: db.select({ id: campaign.id }).from(campaign).get()!.id,
+            kind,
+            state,
+            createdAt: 1
+          })
+          .returning({ id: call.id })
+          .get().id
+      const open = newCall('check', 'open')
+      const queued = newCall('concentration', 'pending')
+      const roll = { characterName: 'Ash', what: 'Constitution save', dice: [12], modifier: 2 }
+      logEvent(
+        db,
+        {
+          tool: 'damage',
+          kind: 'rolls',
+          summary: 'dice',
+          data: { rolls: [{ ...roll, total: 14, outcome: 'success' }] },
+          addressing: toPendingCall(queued)
+        },
+        { at: 1 }
+      )
+      const rolls = (browser: string) =>
+        timeline(db, browser).entries.filter((e) => e.type === 'roll')
+
+      // The turn ends while another Call is open: the queued one is not dropped.
+      unattachedCalls(db).forEach((id) => cancelPendingCall(db, id, 2))
+      expect(rolls(GUEST)).toEqual([])
+      expect(rolls(SOLO_PLAYER)).toEqual([])
+
+      // A later turn attaches it once the open Call is answered.
+      db.update(call).set({ state: 'answered' }).where(eq(call.id, open)).run()
+      openCall(db, queued, { at: 3, openedBy: null, addressing: toNote(db, ['char:ash']) })
+      expect(rolls(GUEST)).toHaveLength(1)
+      expect(rolls(SOLO_PLAYER)).toEqual([])
     })
 
     it('keeps an empty Audience distinct: it still reaches every browser with a Claim', () => {

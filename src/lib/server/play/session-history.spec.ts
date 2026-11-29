@@ -96,7 +96,10 @@ describe('Session history', () => {
     it('leaves an open Session alone', () => {
       db.insert(session).values({ number: 1, startedAt: 1 }).run()
       migrate()
-      expect(db.select().from(session).get()!.summaryAudience).toBeNull()
+      // Closed later without an Audience, it reads as it would have without the migration.
+      db.update(session).set({ closedAt: 2, summary: 'Rain.' }).run()
+      expect(numbers(HOST)).toEqual([])
+      expect(numbers(GUEST)).toEqual([])
     })
   })
 })

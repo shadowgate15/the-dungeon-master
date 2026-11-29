@@ -203,7 +203,15 @@ describe('NPC dice follow their Call', () => {
   it('refuses a pending Call asking a Character outside the Narration, settling nothing', async () => {
     const id = await npcSave()
     const out = await dm.call('narrate', { text: 'Flames!', to: ['char:wren'], call: id })
+    const inline = await dm.call('narrate', {
+      text: 'Flames!',
+      to: ['char:wren'],
+      call: check('char:ash')
+    })
     expect(out.isError).toBe(true)
+    expect(out.payload).toMatchObject({ code: 'not_in_audience' })
+    // The same error and instruction as asking them inline.
+    expect(out.payload).toEqual(inline.payload)
     expect(npcDice(GUEST)).toEqual([])
     expect(npcDice(HOST)).toEqual([])
   })
