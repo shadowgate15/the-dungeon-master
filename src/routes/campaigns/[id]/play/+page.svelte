@@ -120,6 +120,7 @@
   const attached = $derived(sessions.data.includes(data.campaign.id))
 
   // Ending lasts until the DM leaves; the next Session starts with the button live again.
+  let menuOpen = $state(false)
   let ending = $state(false)
   $effect(() => {
     if (!attached) ending = false
@@ -130,6 +131,39 @@
       ending = true
     })
   }
+
+  // Below lg one pane shows at a time; always opens on Story, never saved.
+  const panes = [
+    ['story', 'Story'],
+    ['character', 'Character'],
+    ['scene', 'Scene']
+  ] as const
+  let pane = $state<(typeof panes)[number][0]>('story')
+  // Story-tab markers while another pane is selected: new Timeline entries since Story was last
+  // shown, and an open Call this browser answers. Neither ever changes the selected pane.
+  let seenEntries = $state(0)
+  $effect(() => {
+    if (pane === 'story') seenEntries = timeline.data.entries.length
+  })
+  const unread = $derived(pane !== 'story' && timeline.data.entries.length > seenEntries)
+  const callWaiting = $derived(
+    pane !== 'story' &&
+      seated &&
+      !archived &&
+      !!timeline.data.call?.parts.some((p) => p.own && !p.answered)
+  )
+  const tabLabel = (id: string, label: string) =>
+    id !== 'story'
+      ? label
+      : callWaiting
+        ? `${label}, Call waiting`
+        : unread
+          ? `${label}, unread Narration`
+          : label
+  const paneClass = (id: string) => [
+    pane === id ? 'flex' : 'hidden',
+    'min-h-0 flex-1 flex-col lg:contents'
+  ]
 
   let problem = $state<string | null>(null)
   async function attempt(change: () => Promise<unknown>) {
@@ -146,106 +180,207 @@
 <svelte:head><title>{data.campaign.name} · Play</title></svelte:head>
 
 <div
-  class="flex flex-col gap-2 pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] lg:h-[calc(100dvh-3rem)] lg:overflow-hidden"
+  class="flex h-[calc(100dvh-3rem-env(safe-area-inset-top))] flex-col gap-2 overflow-hidden pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]"
 >
   <header class="flex shrink-0 items-center gap-3">
     <Link href={resolve('/campaigns/[id]', { id: data.campaign.id })} class="text-sm"
       >{data.campaign.name}</Link
     >
     <DmBadge size="sm" {attached} />
-    <Link
-      href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })}
-      class="ml-auto text-sm">Journal and Session history</Link
-    >
-    <Button size="sm" variant="secondary" onclick={() => (seatOpen = true)}>Your Characters</Button>
-    {#if data.isHost}
-      <Button size="sm" variant="secondary" disabled={!attached || archived || ending} onclick={end}
-        >{ending ? 'Ending the session…' : 'End Session'}</Button
+    <div class="ml-auto hidden items-center gap-3 lg:flex">
+      <Link href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })} class="text-sm"
+        >Journal and Session history</Link
       >
-    {/if}
+      <Button size="sm" variant="secondary" onclick={() => (seatOpen = true)}
+        >Your Characters</Button
+      >
+      {#if data.isHost}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!attached || archived || ending}
+          onclick={end}>{ending ? 'Ending the session…' : 'End Session'}</Button
+        >
+      {/if}
+    </div>
+    <div class="relative ml-auto lg:hidden">
+      <button
+        type="button"
+        class="min-h-11 min-w-11 rounded-control border border-control-border bg-raised text-text"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onclick={() => (menuOpen = !menuOpen)}>⋯</button
+      >
+      {#if menuOpen}
+        <div
+          role="menu"
+          tabindex="-1"
+          class="absolute right-0 z-20 mt-1 flex w-60 flex-col rounded-control border border-control-border bg-raised py-1 shadow-lg"
+          onkeydown={(e) => e.key === 'Escape' && (menuOpen = false)}
+        >
+          <a
+            role="menuitem"
+            class="flex min-h-11 items-center px-3 text-sm text-text no-underline hover:bg-surface"
+            href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })}
+            >Journal and Session history</a
+          >
+          <button
+            type="button"
+            role="menuitem"
+            class="flex min-h-11 items-center px-3 text-left text-sm hover:bg-surface"
+            onclick={() => {
+              menuOpen = false
+              seatOpen = true
+            }}>Your Characters</button
+          >
+          {#if data.isHost}
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-11 items-center px-3 text-left text-sm hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!attached || archived || ending}
+              onclick={() => {
+                menuOpen = false
+                end()
+              }}>{ending ? 'Ending the session…' : 'End Session'}</button
+            >
+          {/if}
+        </div>
+      {/if}
+    </div>
   </header>
+
+  <div
+    role="tablist"
+    aria-label="Console panes"
+    class="grid shrink-0 grid-cols-3 gap-1 rounded-panel bg-raised p-1 lg:hidden"
+  >
+    {#each panes as [id, label] (id)}
+      <button
+        role="tab"
+        id="pane-tab-{id}"
+        type="button"
+        aria-selected={pane === id}
+        aria-label={tabLabel(id, label)}
+        aria-controls="pane-{id}"
+        class={[
+          'min-h-11 rounded-panel text-sm font-medium',
+          pane === id ? 'bg-surface text-primary shadow-sm' : 'text-muted'
+        ]}
+        onclick={() => (pane = id)}
+        >{label}{#if id === 'story' && callWaiting}<span
+            aria-hidden="true"
+            class="ml-1 rounded-full bg-primary px-1.5 py-0.5 text-xs text-white">Call waiting</span
+          >{:else if id === 'story' && unread}<span
+            aria-hidden="true"
+            class="ml-1 inline-block size-2 rounded-full bg-primary"
+          ></span>{/if}</button
+      >
+    {/each}
+  </div>
 
   <main
     class={[
-      'grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[20rem_minmax(0,1fr)_15rem]',
+      'flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)_15rem]',
       !seated && 'pointer-events-none opacity-40'
     ]}
     aria-label="Play console"
     inert={!seated}
   >
-    <CharacterSheet
-      {sheets}
-      acting={viewed ?? acting?.id ?? null}
-      onselect={view}
-      onlevelup={archived
-        ? undefined
-        : (id, picks) => attempt(() => levelUp(data.campaign.id, id, picks))}
-      onsavedetails={archived
-        ? undefined
-        : (id, details) => saveDetails(data.campaign.id, id, details)}
-    />
-
-    <section
-      aria-label="Story"
-      class="order-first flex min-h-[70dvh] flex-col gap-2 lg:order-none lg:min-h-0"
+    <div
+      id="pane-character"
+      role="tabpanel"
+      aria-labelledby="pane-tab-character"
+      class={paneClass('character')}
     >
-      <Timeline
-        entries={seated ? timeline.data.entries : []}
-        awaitingSince={timeline.data.awaitingSince}
-        away={!attached}
+      <CharacterSheet
+        {sheets}
+        acting={viewed ?? acting?.id ?? null}
+        onselect={view}
+        onlevelup={archived
+          ? undefined
+          : (id, picks) => attempt(() => levelUp(data.campaign.id, id, picks))}
+        onsavedetails={archived
+          ? undefined
+          : (id, details) => saveDetails(data.campaign.id, id, details)}
       />
-      {#if seated && timeline.data.call && !archived}
-        {@const open = timeline.data.call}
-        <CallCard
-          call={open}
-          disabled={rolling || !attached}
-          onroll={(part) => answerCall(() => calls.roll(open.id, part))}
-          onanswer={(part, answer) => answerCall(() => calls.answer(open.id, part, answer))}
-        />
-      {/if}
-      {#if problem}<Alert variant="danger">{problem}</Alert>{/if}
-      {#if data.isHost && permission.data}
-        {@const request = permission.data}
-        <PermissionCard
-          {request}
-          onanswer={(behavior) => answers.answer(request.requestId, behavior)}
-        />
-      {/if}
-      {#if archived}
-        <Alert variant="warning">This Campaign is archived. Restore it to play.</Alert>
-      {:else}
-        {#if seated}
-          <TableStrip
-            browsers={floor.data.browsers}
-            unclaimed={floor.data.unclaimed}
-            isHost={data.isHost}
-            onundone={() => attempt(() => actions.undone())}
-            onrelease={(id) => attempt(() => seats.release(id))}
-          />
-        {/if}
-        <FloorComposer
-          acting={acting?.name ?? null}
-          turn={turn?.name ?? null}
-          declarations={seated ? floor.data.declarations : []}
-          awaiting={timeline.data.awaitingSince !== null}
-          onsend={(text) => acting && attempt(() => actions.send(acting.id, text))}
-          ondone={done}
-          onedit={(id, text) => attempt(() => actions.edit(id, text))}
-          onwithdraw={(id) => attempt(() => actions.withdraw(id))}
-          {elsewhere}
-          {waiting}
-          oncut={(id) => attempt(() => actions.cut(id))}
-          returned={seated ? floor.data.returned : []}
-          onreturned={(ids) => attempt(() => actions.clearReturned(ids))}
-          away={attached ? null : { folder: data.campaign.path }}
-          isHost={data.isHost}
-        />
-      {/if}
-    </section>
+    </div>
 
-    {#if viewer}
-      <Rail scene={scene.data} journal={journal.data} {viewer} />
-    {/if}
+    <div
+      id="pane-story"
+      role="tabpanel"
+      aria-labelledby="pane-tab-story"
+      class={paneClass('story')}
+    >
+      <section aria-label="Story" class="flex min-h-0 flex-1 flex-col gap-2">
+        <Timeline
+          entries={seated ? timeline.data.entries : []}
+          awaitingSince={timeline.data.awaitingSince}
+          away={!attached}
+        />
+        <div class="flex max-h-[60%] shrink-0 flex-col gap-2 overflow-y-auto lg:contents">
+          {#if seated && timeline.data.call && !archived}
+            {@const open = timeline.data.call}
+            <CallCard
+              call={open}
+              disabled={rolling || !attached}
+              onroll={(part) => answerCall(() => calls.roll(open.id, part))}
+              onanswer={(part, answer) => answerCall(() => calls.answer(open.id, part, answer))}
+            />
+          {/if}
+          {#if problem}<Alert variant="danger">{problem}</Alert>{/if}
+          {#if data.isHost && permission.data}
+            {@const request = permission.data}
+            <PermissionCard
+              {request}
+              onanswer={(behavior) => answers.answer(request.requestId, behavior)}
+            />
+          {/if}
+          {#if archived}
+            <Alert variant="warning">This Campaign is archived. Restore it to play.</Alert>
+          {:else}
+            {#if seated}
+              <TableStrip
+                browsers={floor.data.browsers}
+                unclaimed={floor.data.unclaimed}
+                isHost={data.isHost}
+                onundone={() => attempt(() => actions.undone())}
+                onrelease={(id) => attempt(() => seats.release(id))}
+              />
+            {/if}
+            <FloorComposer
+              acting={acting?.name ?? null}
+              turn={turn?.name ?? null}
+              declarations={seated ? floor.data.declarations : []}
+              awaiting={timeline.data.awaitingSince !== null}
+              onsend={(text) => acting && attempt(() => actions.send(acting.id, text))}
+              ondone={done}
+              onedit={(id, text) => attempt(() => actions.edit(id, text))}
+              onwithdraw={(id) => attempt(() => actions.withdraw(id))}
+              {elsewhere}
+              {waiting}
+              oncut={(id) => attempt(() => actions.cut(id))}
+              returned={seated ? floor.data.returned : []}
+              onreturned={(ids) => attempt(() => actions.clearReturned(ids))}
+              away={attached ? null : { folder: data.campaign.path }}
+              isHost={data.isHost}
+            />
+          {/if}
+        </div>
+      </section>
+    </div>
+
+    <div
+      id="pane-scene"
+      role="tabpanel"
+      aria-labelledby="pane-tab-scene"
+      class={paneClass('scene')}
+    >
+      {#if viewer}
+        <Rail scene={scene.data} journal={journal.data} {viewer} />
+      {/if}
+    </div>
   </main>
 
   <TakeASeat

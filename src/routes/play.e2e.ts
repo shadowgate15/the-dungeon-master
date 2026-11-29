@@ -182,3 +182,10 @@ test('the Scene rail is bound to the viewport and its cards scroll inside', asyn
     await expect(header).toBeInViewport()
   }
 })
+
+test('at desktop width the pane tablist is not rendered', async ({ page }) => {
+  const { id: campaign } = await createCampaign(page, unique('Desktop Tabs'))
+  await page.goto(`/campaigns/${campaign}/play`)
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('tablist', { name: 'Console panes' })).toBeHidden()
+})
