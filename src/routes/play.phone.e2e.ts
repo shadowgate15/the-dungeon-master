@@ -36,7 +36,7 @@ test.afterEach(async () => {
   dm = undefined
 })
 
-test('a Player on a phone reads the Narration, then scrolls to the Character sheet and the Rail', async ({
+test('a Player on a phone reads the Narration in a composer that does not zoom the page', async ({
   page
 }) => {
   const { id: campaign, folder } = await createCampaign(page, unique('Phone Test'))
@@ -46,22 +46,10 @@ test('a Player on a phone reads the Narration, then scrolls to the Character she
 
   await page.goto(`/campaigns/${campaign}/play`)
   await page.waitForLoadState('networkidle')
-  await expect(page.getByRole('tabpanel', { name: 'Wren' })).toBeAttached()
 
   await expect(
     page.getByRole('list', { name: 'Timeline' }).getByText('Rain hammers the tavern roof.')
   ).toBeInViewport()
-
-  const sheet = page.getByRole('tabpanel', { name: 'Wren' })
-  const story = await page.getByRole('region', { name: 'Story' }).boundingBox()
-  expect(story!.y).toBeLessThan((await sheet.boundingBox())!.y)
-  const rail = page.getByRole('complementary', { name: 'Scene' })
-  await sheet.scrollIntoViewIfNeeded()
-  await expect(sheet).toBeInViewport()
-  await rail.scrollIntoViewIfNeeded()
-  await expect(rail).toBeInViewport()
-  const [sheetBox, railBox] = [await sheet.boundingBox(), await rail.boundingBox()]
-  expect(railBox!.y).toBeGreaterThan(sheetBox!.y)
 
   const composer = page.getByRole('textbox', { name: 'What does Wren do?' })
   const fontSize = await composer.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
@@ -69,6 +57,49 @@ test('a Player on a phone reads the Narration, then scrolls to the Character she
 
   const viewport = await page.locator('meta[name="viewport"]').getAttribute('content')
   expect(viewport).not.toMatch(/maximum-scale|user-scalable/)
+})
+
+test('on a phone the console shows one pane at a time through the Story, Character and Scene tabs', async ({
+  page
+}) => {
+  const { id: campaign, folder } = await createCampaign(page, unique('Phone Tabs'))
+  await addFighter(page, campaign, 'Wren')
+  dm = await startFakeDm({ folder, home: E2E_HOME })
+  await dm.call('narrate', { text: 'Rain hammers the tavern roof.' })
+
+  await page.goto(`/campaigns/${campaign}/play`)
+  await page.waitForLoadState('networkidle')
+  const tabs = page.getByRole('tablist', { name: 'Console panes' })
+  const story = tabs.getByRole('tab', { name: 'Story' })
+  const character = tabs.getByRole('tab', { name: 'Character' })
+  const scene = tabs.getByRole('tab', { name: 'Scene' })
+  await expect(story).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('region', { name: 'Story' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Character sheet' })).toBeHidden()
+  await expect(page.getByRole('complementary', { name: 'Scene' })).toBeHidden()
+  for (const tab of [story, character, scene]) {
+    expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+
+  await character.click()
+  await expect(page.getByRole('complementary', { name: 'Character sheet' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Wren' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Story' })).toBeHidden()
+  await expect(page.getByRole('complementary', { name: 'Scene' })).toBeHidden()
+
+  await scene.click()
+  await expect(page.getByRole('complementary', { name: 'Scene' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Character sheet' })).toBeHidden()
+
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  await expect(story).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('region', { name: 'Story' })).toBeVisible()
+
+  // The Timeline keeps at least ~40% of the Story pane.
+  const pane = (await page.getByRole('region', { name: 'Story' }).boundingBox())!
+  const list = (await page.getByRole('list', { name: 'Timeline' }).boundingBox())!
+  expect(list.height).toBeGreaterThanOrEqual(pane.height * 0.38)
 })
 
 test('a Player on a phone Claims a Character from a TakeASeat dialog that fits the viewport', async ({
@@ -124,7 +155,7 @@ test('on a phone the header fits one row and the ⋯ menu holds Journal, Your Ch
 
   await page.goto(`/campaigns/${campaign}/play`)
   await page.waitForLoadState('networkidle')
-  await expect(page.getByRole('tabpanel', { name: 'Wren' })).toBeAttached()
+  await expect(page.getByRole('region', { name: 'Story' })).toBeVisible()
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
