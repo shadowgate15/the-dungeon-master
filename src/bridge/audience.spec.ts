@@ -169,6 +169,19 @@ describe('NPC dice follow their Call', () => {
     expect(npcDice(HOST).length).toBeGreaterThan(0)
   })
 
+  it('shows NPC initiative to every browser when the Combat ends before its Call is attached', async () => {
+    const started = await dm.call('start_combat', {
+      combatants: ['char:wren', 'char:ash', { monster: 'monster:goblin', count: 1 }]
+    })
+    expect(started.isError, JSON.stringify(started.payload)).toBe(false)
+    expect((await dm.call('end_combat', {})).isError).toBe(false)
+
+    const initiative = (browser: string) =>
+      timeline(browser).entries.filter((e) => e.type === 'roll' && /initiative/i.test(e.what))
+    expect(initiative(GUEST).length).toBeGreaterThan(0)
+    expect(initiative(HOST).length).toBeGreaterThan(0)
+  })
+
   it('shows NPC dice that leave no pending Call to every browser', async () => {
     await dm.call('establish', {
       type: 'npc',

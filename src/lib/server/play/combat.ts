@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import { hpState, type HpState } from '#lib/play/hp-state.ts'
 import type { CombatView } from '#lib/play/scene.ts'
 import type { Queryable } from '../db/connect'
@@ -8,6 +8,7 @@ import { ToolError } from '../tools/contract'
 import { believedName, UNKNOWN_NPC } from '../knowledge/player-names'
 import { characterHolders } from '../knowledge/holders'
 import { createPendingCall, type PendingPart } from './calls'
+import { settleCall, toTable } from './audience'
 import { applyDeathSave, rollsDeathSaves } from './death'
 import { characterRefs } from './scene'
 import { combatant, isOut, type Combatant, type StatBlock, statBlockFor } from './combatants'
@@ -467,9 +468,16 @@ export function endCombat(db: Queryable, at: number) {
   const minutes = Math.ceil((rounds * ROUND_SECONDS) / 60)
   const clock = advanceClock(db, currentMinute(db) + minutes)
   const creatures = combatantsOf(db, live.id).filter((c) => c.kind === 'creature')
+  // A pending one settles like any cancelled Call: its dice reach the Party as it is now.
+  const pending = db
+    .select({ id: call.id })
+    .from(call)
+    .where(and(eq(call.kind, 'initiative'), eq(call.state, 'pending')))
+    .all()
+  for (const { id } of pending) settleCall(db, id, toTable, { state: 'cancelled', closedAt: at })
   db.update(call)
     .set({ state: 'cancelled', closedAt: at })
-    .where(and(eq(call.kind, 'initiative'), inArray(call.state, ['pending', 'open'])))
+    .where(and(eq(call.kind, 'initiative'), eq(call.state, 'open')))
     .run()
   db.delete(combatantTable).where(eq(combatantTable.combatId, live.id)).run()
   db.update(combat).set({ endedAt: at, current: null }).where(eq(combat.id, live.id)).run()
