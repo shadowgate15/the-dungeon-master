@@ -1,5 +1,5 @@
 import { H as ENTITY_TYPES, I as belief, J as classTable, L as entity, O as event, St as DUNGEON_MASTER_VERSION, W as handleKind, X as race, Y as equipment, _ as character, a as createRulesRepository, bt as DUNGEON_MASTER_LAN, f as userStateDir, ft as ne, g as campaign, it as eq, lt as isNull, mt as sql, pt as or, q as background, rt as and, st as inArray, tt as asc, x as characterItem, xt as DUNGEON_MASTER_PORT, y as characterDraft, yt as DUNGEON_MASTER_HOME, z as fact } from "./seed.js";
-import { $ as setAwaitingNarration, $t as formatClock, A as ABILITY_NAMES, At as believedName, B as createHitDiceCall, Bt as CurrentArcError, Ct as ClockBackwardsError, Dt as floorsWaited, Et as currentMinute, F as TIERS, Ft as lintWorld, G as damageSequence, Gt as retireArc, H as openCall, Ht as currentArc, I as callInput, It as createWorld, J as sequenceText, Jt as ToolError, K as rollAll, Kt as reviseArc, L as callResultEvent, Lt as fieldNames, N as DC_BY_TIER, O as createDmChannels, Ot as present, P as PASS, Pt as hpState, Q as nextEventId, Qt as writeTool, R as cancelPendingCall, Rt as renderLinks, St as deathSaveCall, Tt as advanceClock, U as saveKey, Ut as pastArcs, V as createPendingCall, Vt as createArc, W as attackSequence, Wt as resolveBeat, X as logActivity, Xt as expectVersion, Y as currentStamp, Yt as creationTool, Z as logEvent, Zt as readTool, _ as closeSession, _t as setConditions, at as endCombat, b as sessionsView, bt as equippable, c as CampaignNotFoundError, ct as refuseDuringCombat, dt as applyDamage, en as parseClock, et as followPending, f as SeedLockedError, ft as applyHealing, g as addConversationLine, gt as saveBonus, h as refuseLockedSeed, ht as mustAct, i as sessions, in as SESSION_LIVE_MESSAGE, it as combatState, jt as loadWizardRules, k as playSheets, kt as scenePlace, l as NotACampaignFolderError, lt as spendTurnResource, m as creationStage, mt as incapacitates, n as library, nn as characterRefs, nt as toTable, ot as nextTurn, pt as combatant, q as saveSequence, qt as PLUGIN_NAME, r as live, rn as playerLabels, rt as addCombatants, st as orderText, tn as characterHolders, tt as toNote, ut as startCombat, v as history, vt as concentrate, w as returnStrandedDrafts, xt as isBodyArmor, y as indexNarration, yt as setConcentration, z as createCalls, zt as resolveLinks } from "./campaign.js";
+import { $ as setAwaitingNarration, $t as parseClock, A as ABILITY_NAMES, At as loadWizardRules, B as createHitDiceCall, Bt as createArc, Ct as currentMinute, Dt as toNote, Et as scenePlace, F as TIERS, Ft as createWorld, G as damageSequence, Gt as reviseArc, H as openCall, Ht as pastArcs, I as callInput, It as fieldNames, J as sequenceText, Jt as creationTool, K as rollAll, Kt as PLUGIN_NAME, L as callResultEvent, Lt as renderLinks, N as DC_BY_TIER, Nt as hpState, O as createDmChannels, Ot as toPendingCall, P as PASS, Pt as lintWorld, Q as nextEventId, Qt as formatClock, R as cancelPendingCall, Rt as resolveLinks, St as advanceClock, Tt as present, U as saveKey, Ut as resolveBeat, V as createPendingCall, Vt as currentArc, W as attackSequence, Wt as retireArc, X as logActivity, Xt as readTool, Y as currentStamp, Yt as expectVersion, Z as logEvent, Zt as writeTool, _ as closeSession, _t as equippable, at as refuseDuringCombat, b as sessionsView, bt as ClockBackwardsError, c as CampaignNotFoundError, ct as applyDamage, dt as incapacitates, en as characterHolders, et as addCombatants, f as SeedLockedError, ft as mustAct, g as addConversationLine, gt as setConcentration, h as refuseLockedSeed, ht as concentrate, i as sessions, it as orderText, k as playSheets, kt as believedName, l as NotACampaignFolderError, lt as applyHealing, m as creationStage, mt as setConditions, n as library, nn as playerLabels, nt as endCombat, ot as spendTurnResource, pt as saveBonus, q as saveSequence, qt as ToolError, r as live, rn as SESSION_LIVE_MESSAGE, rt as nextTurn, st as startCombat, tn as characterRefs, tt as combatState, ut as combatant, v as history, vt as isBodyArmor, w as returnStrandedDrafts, wt as floorsWaited, y as indexNarration, yt as deathSaveCall, z as createCalls, zt as CurrentArcError } from "./campaign.js";
 import { i as joinUrls, t as lanAccess } from "./lan-access.js";
 import { _ as prettifyError, a as discriminatedUnion, c as literal, d as record, f as strictObject, g as toJSONSchema, h as unknown, i as boolean, l as number, m as union, o as int, p as string, r as array, t as _enum, u as object } from "./schemas.js";
 import { n as CampaignSeedError, o as parseCampaignSeed, r as campaignSeedCard, t as CAMPAIGN_SEED_FIELDS } from "./seed2.js";
@@ -152,7 +152,8 @@ function resolve(db, dice, now, rolls, { summary, pre = [], result = {} }) {
 			data: {
 				rolls: log,
 				call: id
-			}
+			},
+			...id && { addressing: toPendingCall(id) }
 		}
 	};
 }
@@ -789,7 +790,8 @@ function joinedEvent(kind, summary, joined) {
 		data: {
 			rolls: joined.rolls,
 			call: joined.pendingCall
-		}
+		},
+		...joined.pendingCall && { addressing: toPendingCall(joined.pendingCall) }
 	};
 }
 var combatTools = [
@@ -2138,8 +2140,6 @@ function speaker({ db }, handle) {
 	if (!found || found.type !== "npc" || found.retiredAt !== null) throw ToolError.unknownHandle(handle);
 	return found;
 }
-/** What a Narration is addressed to: the table, or a passed note to the `to` Characters. */
-var addressingOf = (ctx, to) => to === void 0 ? toTable : toNote(ctx.db, to);
 /** Telling the Players what happens. */
 var narrationTools = [writeTool({
 	name: "narrate",
@@ -2154,7 +2154,7 @@ var narrationTools = [writeTool({
 	}),
 	activity: null,
 	run: (ctx, { text, voice, voice_label, call, recap = false, to }) => {
-		const addressing = addressingOf(ctx, recap ? void 0 : to);
+		const addressing = toNote(ctx.db, recap ? void 0 : to);
 		if (recap && call !== void 0) throw new ToolError("invalid_input", "A recap answers nothing, so it cannot ask a Call", "Narrate the recap on its own, then ask the Call in the next narrate");
 		const npc = voice === void 0 ? void 0 : speaker(ctx, voice);
 		if (!recap) {
@@ -2971,8 +2971,7 @@ function createToolHost({ library, tools, stamp = currentStamp, now = Date.now, 
 			}, parsed.data);
 			logEvent(tx, {
 				tool: tool.name,
-				...logged,
-				addressing: logged.addressing ?? followPending(tx, logged)
+				...logged
 			}, {
 				stamp: current,
 				at,

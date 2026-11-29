@@ -114,7 +114,7 @@ function createLiveUpdates({ sessions }) {
 		}
 	};
 }
-// ../../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+better-sqlite3@9.6.0_better-sqlite3@13.0.3/node_modules/drizzle-orm/sql/functions/aggregate.js
+// node_modules/.pnpm/drizzle-orm@0.45.4_@types+better-sqlite3@9.6.0_better-sqlite3@13.0.3/node_modules/drizzle-orm/sql/functions/aggregate.js
 function count(expression) {
 	return sql`count(${expression || sql.raw("*")})`.mapWith(Number);
 }
@@ -1470,7 +1470,7 @@ function revealsOutsideAudience({ db }) {
 			at: event.createdAt
 		}).from(event).where(and(eq(event.kind, "narration"), sql`coalesce(json_extract(${event.data}, '$.recap'), 0) = 0`)).all().filter((n) => n.at >= start && n.at < end);
 		if (!narrations.length) continue;
-		const reached = new Set(narrations.flatMap((n) => n.audience));
+		const reached = new Set(narrations.flatMap((n) => n.audience ?? []));
 		const ids = Array.isArray(reveal.data?.beliefs) ? reveal.data.beliefs : [];
 		if (!ids.length) continue;
 		const rows = db.select({
@@ -1989,6 +1989,88 @@ function loadWizardRules() {
 */
 function believedName(db, handle) {
 	return db.select({ name: belief.aboutName }).from(belief).where(and(eq(belief.about, handle), isNotNull(belief.holderCharacter), isNotNull(belief.aboutName), isNull(belief.replacedBy), isNull(belief.retiredAt))).orderBy(desc(belief.id)).get()?.name ?? null;
+}
+// src/lib/server/play/audience.ts
+var toTable = { to: "table" };
+/** Part of the Call `id`, which carries the Audience it was addressed with. */
+var toCall = (id) => ({
+	to: "call",
+	call: id
+});
+/** Tied to the pending Call `id`, whose settling decides who reads it. */
+var toPendingCall = (id) => ({
+	to: "pending",
+	call: id
+});
+/** The pending Call an entry addressed this way waits on; null when its Audience is settled now. */
+var awaitedCall = (addressing) => addressing.to === "pending" ? addressing.call : null;
+/**
+* A passed note to the Characters `handles` names; the table when there are no `handles`. An empty
+* list or a handle that is not a Party Character is refused.
+*/
+function toNote(db, handles) {
+	if (handles === void 0) return toTable;
+	if (handles.length === 0) throw new ToolError("invalid_input", "`to` names nobody, so no Character would read it", "Name at least one Party Character, or leave `to` out to narrate to the whole Party");
+	const party = characterRefs(db);
+	const ids = handles.map((handle) => {
+		const found = party.find((c) => c.handle === handle);
+		if (!found) throw new ToolError("not_in_party", `${handle} is not a Party Character`, "Pass Party Character handles (char:<name>) in `to`");
+		return found.row.id;
+	});
+	return {
+		to: "note",
+		characters: [...new Set(ids)]
+	};
+}
+function audienceFor(db, addressing) {
+	if (addressing.to === "note") return [...addressing.characters];
+	if (addressing.to === "pending") return null;
+	if (addressing.to === "call") {
+		const found = db.select({ audience: call.audience }).from(call).where(eq(call.id, addressing.call)).get();
+		if (!found) throw new Error(`No Call has the id ${addressing.call}`);
+		return found.audience;
+	}
+	return db.select({ id: character.id }).from(character).where(ne(character.status, "departed")).orderBy(sql`rowid`).all().map((c) => c.id);
+}
+/** Whether `characterId` is in an Audience; nobody is in an unsettled (null) one. */
+var inAudience = (audience, characterId) => audience !== null && audience.includes(characterId);
+/** Refuses a Call that asks a Character the Audience leaves out. */
+function requireAsked(audience, who) {
+	if (inAudience(audience, who.id)) return;
+	throw new ToolError("not_in_audience", `${who.name} is not in this Narration's Audience, so it cannot ask them for a roll`, "Add them to `to`, or narrate without `to`, or call on a Character the Narration reaches");
+}
+/**
+* Settles a pending Call once, as it is attached, cancelled or dropped: the Call and every entry
+* waiting on it take the Audience `addressing` gives, together with `changes` (its new state).
+* Returns false and changes nothing when the Call is not pending, so an Audience is never
+* settled twice.
+*/
+function settleCall(db, id, addressing, changes) {
+	const audience = audienceFor(db, addressing);
+	if (!db.update(call).set({
+		...changes,
+		audience
+	}).where(and(eq(call.id, id), eq(call.state, "pending"))).returning({ id: call.id }).get()) return false;
+	db.update(event).set({
+		audience,
+		audienceCall: null
+	}).where(eq(event.audienceCall, id)).run();
+	return true;
+}
+function audienceReader(db, browser) {
+	const claimed = new Set(db.select({ id: character.id }).from(character).where(eq(character.controllingPlayer, browser)).all().map((c) => c.id));
+	const party = db.select({
+		id: character.id,
+		name: character.name,
+		createdAt: character.createdAt
+	}).from(character).orderBy(sql`rowid`).all();
+	return {
+		reaches: (audience) => claimed.size > 0 && audience !== null && (audience.length === 0 || audience.some((id) => claimed.has(id))),
+		tag(audience, at) {
+			if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return void 0;
+			return party.filter((c) => audience.includes(c.id)).map((c) => c.name);
+		}
+	};
 }
 // src/lib/server/play/scene.ts
 /** A move of the clock that would take it backwards. */
@@ -2948,10 +3030,15 @@ function endCombat(db, at) {
 	const minutes = Math.ceil(rounds * ROUND_SECONDS / 60);
 	const clock = advanceClock(db, currentMinute(db) + minutes);
 	const creatures = combatantsOf(db, live.id).filter((c) => c.kind === "creature");
+	const pending = db.select({ id: call.id }).from(call).where(and(eq(call.kind, "initiative"), eq(call.state, "pending"))).all();
+	for (const { id } of pending) settleCall(db, id, toTable, {
+		state: "cancelled",
+		closedAt: at
+	});
 	db.update(call).set({
 		state: "cancelled",
 		closedAt: at
-	}).where(and(eq(call.kind, "initiative"), inArray(call.state, ["pending", "open"]))).run();
+	}).where(and(eq(call.kind, "initiative"), eq(call.state, "open"))).run();
 	db.delete(combatant$1).where(eq(combatant$1.combatId, live.id)).run();
 	db.update(combat).set({
 		endedAt: at,
@@ -3001,91 +3088,6 @@ function currentTurn(db) {
 	if (!live?.current) return null;
 	return db.select().from(combatant$1).where(eq(combatant$1.id, live.current)).get() ?? null;
 }
-// src/lib/server/play/audience.ts
-var toTable = { to: "table" };
-/** Part of `call`, which carries the Audience it was addressed with. */
-var toCall = (call) => ({
-	to: "call",
-	audience: call.audience
-});
-/** Tied to the pending Call `id`, whose settling decides who reads it. */
-var toPendingCall = (id) => ({
-	to: "pending",
-	call: id
-});
-/** The pending Call an entry addressed this way waits on; null when its Audience is settled now. */
-var awaitedCall = (addressing) => addressing.to === "pending" ? addressing.call : null;
-/**
-* How a tool's Event is addressed when it leaves no `addressing` of its own: dice tied to a Call
-* that is still pending follow that Call; anything else is for the table.
-*/
-function followPending(db, logged) {
-	const id = logged.data?.call;
-	if (logged.kind !== "rolls" || typeof id !== "string") return toTable;
-	return db.select({ id: call.id }).from(call).where(and(eq(call.id, id), eq(call.state, "pending"))).get() ? toPendingCall(id) : toTable;
-}
-/**
-* A passed note to the Characters `handles` names. An empty list or a handle that is not a Party
-* Character is refused.
-*/
-function toNote(db, handles) {
-	if (handles.length === 0) throw new ToolError("invalid_input", "`to` names nobody, so no Character would read it", "Name at least one Party Character, or leave `to` out to narrate to the whole Party");
-	const party = characterRefs(db);
-	const ids = handles.map((handle) => {
-		const found = party.find((c) => c.handle === handle);
-		if (!found) throw new ToolError("not_in_party", `${handle} is not a Party Character`, "Pass Party Character handles (char:<name>) in `to`");
-		return found.row.id;
-	});
-	return {
-		to: "note",
-		characters: [...new Set(ids)]
-	};
-}
-/** The Characters an entry addressed this way is written to. */
-function audienceFor(db, addressing) {
-	if (addressing.to === "note") return [...addressing.characters];
-	if (addressing.to === "call") return [...addressing.audience];
-	if (addressing.to === "pending") return [];
-	return db.select({ id: character.id }).from(character).where(ne(character.status, "departed")).orderBy(sql`rowid`).all().map((c) => c.id);
-}
-/** Refuses a Call that asks a Character its addressing leaves out. */
-function requireAsked(db, addressing, who) {
-	if (audienceFor(db, addressing).includes(who.id)) return;
-	throw new ToolError("not_in_audience", `${who.name} is not in this Narration's Audience, so it cannot ask them for a roll`, "Add them to `to`, or narrate without `to`, or call on a Character the Narration reaches");
-}
-/**
-* Settles a pending Call once, as it is attached, cancelled or dropped: the Call and every entry
-* waiting on it take the Audience `addressing` gives, together with `changes` (its new state).
-* Returns false and changes nothing when the Call is not pending, so an Audience is never
-* settled twice.
-*/
-function settleCall(db, id, addressing, changes) {
-	const audience = audienceFor(db, addressing);
-	if (!db.update(call).set({
-		...changes,
-		audience
-	}).where(and(eq(call.id, id), eq(call.state, "pending"))).returning({ id: call.id }).get()) return false;
-	db.update(event).set({
-		audience,
-		audienceCall: null
-	}).where(eq(event.audienceCall, id)).run();
-	return true;
-}
-function audienceReader(db, browser) {
-	const claimed = new Set(db.select({ id: character.id }).from(character).where(eq(character.controllingPlayer, browser)).all().map((c) => c.id));
-	const party = db.select({
-		id: character.id,
-		name: character.name,
-		createdAt: character.createdAt
-	}).from(character).orderBy(sql`rowid`).all();
-	return {
-		reaches: (audience, awaitingCall = null) => awaitingCall === null && claimed.size > 0 && audience !== null && (audience.length === 0 || audience.some((id) => claimed.has(id))),
-		tag(audience, at) {
-			if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return void 0;
-			return party.filter((c) => audience.includes(c.id)).map((c) => c.name);
-		}
-	};
-}
 // src/lib/server/play/log.ts
 /**
 * The Campaign's current stamp: the open Session (null offline) and the Campaign clock's minute.
@@ -3113,6 +3115,7 @@ function nextEventId(db) {
 }
 /** Appends one Event, stamped with `stamp`; returns its id. */
 function logEvent(db, entry, { stamp = currentStamp(db), at, id = nextEventId(db) }) {
+	const addressing = entry.addressing ?? toTable;
 	db.insert(event).values({
 		id,
 		sessionId: stamp.sessionId,
@@ -3122,19 +3125,22 @@ function logEvent(db, entry, { stamp = currentStamp(db), at, id = nextEventId(db
 		summary: entry.summary,
 		data: entry.data ?? null,
 		dmOnly: entry.dmOnly ?? false,
-		audience: audienceFor(db, entry.addressing ?? toTable),
-		audienceCall: awaitedCall(entry.addressing ?? toTable),
+		audience: audienceFor(db, addressing),
+		audienceCall: awaitedCall(addressing),
 		createdAt: at
 	}).run();
 	return id;
 }
-/** Writes a Player-safe DM activity line after the Event `afterEvent` (the latest one by default). */
-function logActivity(db, text, { at, afterEvent = nextEventId(db) - 1 }) {
+/**
+* Writes a Player-safe DM activity line after the Event `afterEvent` (the latest one by default),
+* to the table unless `addressing` says otherwise.
+*/
+function logActivity(db, text, { at, afterEvent = nextEventId(db) - 1 }, addressing = toTable) {
 	db.insert(activityLine).values({
 		text,
 		afterEvent,
 		sessionId: currentStamp(db).sessionId,
-		audience: audienceFor(db, toTable),
+		audience: audienceFor(db, addressing),
 		createdAt: at
 	}).run();
 }
@@ -3281,7 +3287,7 @@ function timeline(db, browser) {
 	};
 	for (const e of db.select().from(event).orderBy(asc(event.id)).all()) {
 		flushUntil(e.id);
-		if (!audience.reaches(e.audience, e.audienceCall)) continue;
+		if (!audience.reaches(e.audience)) continue;
 		const tag = audience.tag(e.audience, e.createdAt);
 		for (const entry of entriesFor(e, shown, browser)) entries.push(tag ? {
 			...entry,
@@ -3584,8 +3590,8 @@ function labelOf(part, kind) {
 */
 function openCall(db, input, { at, openedBy, addressing = toTable }) {
 	if (openCallRow(db)) throw new ToolError("call_open", "A Call is already open, waiting on the Players", "Wait for its call_result, or narrate without a call");
-	const audience = audienceFor(db, addressing);
 	if (typeof input === "string") return attachPending(db, input, openedBy, addressing);
+	const audience = audienceFor(db, addressing);
 	const id = db.insert(call).values({
 		campaignId: db.select({ id: campaign.id }).from(campaign).get().id,
 		kind: Array.isArray(input) ? "check" : input.kind,
@@ -3598,7 +3604,7 @@ function openCall(db, input, { at, openedBy, addressing = toTable }) {
 	const scene = scenePlace(db);
 	(!Array.isArray(input) && input.kind === "question" ? (askable(db, audience).length ? askable(db, audience) : [SOLO_PLAYER]).map((player) => ({ player })) : (Array.isArray(input) ? input : [input]).flatMap((check) => [check.character].flat().map((ref) => {
 		const who = findCharacter(db, ref);
-		requireAsked(db, addressing, who);
+		requireAsked(audience, who);
 		if (!inScene(scene, who)) throw new ToolError("not_in_scene", `${who.name} is not in the Scene`, "Move the Scene to where they are first, or call on a Character in the Scene");
 		return {
 			characterId: who.id,
@@ -3625,7 +3631,8 @@ function attachPending(db, id, openedBy, addressing) {
 		id: character.id,
 		name: character.name
 	}).from(callPart).innerJoin(character, eq(character.id, callPart.characterId)).where(eq(callPart.callId, id)).all();
-	for (const who of asked) requireAsked(db, addressing, who);
+	const audience = audienceFor(db, addressing);
+	for (const who of asked) requireAsked(audience, who);
 	if (!settleCall(db, id, addressing, {
 		state: "open",
 		openedBy
@@ -3643,6 +3650,7 @@ function createPendingCall(db, parts, at, kind = "roll_sequence", prompt = null)
 		text: prompt?.text ?? null,
 		choices: prompt?.choices ?? [],
 		state: "pending",
+		audience: null,
 		createdAt: at
 	}).returning({ id: call.id }).get().id;
 	parts.forEach((part, i) => {
@@ -3671,6 +3679,7 @@ function createHitDiceCall(db, parts, at) {
 		kind: "hit_dice",
 		state: "pending",
 		text: "How many Hit Dice do you spend?",
+		audience: null,
 		createdAt: at
 	}).returning({ id: call.id }).get().id;
 	parts.forEach((part, i) => {
@@ -3732,7 +3741,7 @@ function cancelPendingCall(db, id, at) {
 * Audience reaches.
 */
 function askable(db, audience) {
-	return [...new Set(inSceneCharacters(db).filter((c) => audience.includes(c.id)).map((c) => c.controllingPlayer).filter((p) => p !== null))];
+	return [...new Set(inSceneCharacters(db).filter((c) => inAudience(audience, c.id)).map((c) => c.controllingPlayer).filter((p) => p !== null))];
 }
 /**
 * The open Call as `browser` sees it, Player-safe (no DC, no tier, no browser ids), or null when
@@ -3892,7 +3901,7 @@ function createCalls(db, now = Date.now) {
 					call: callId,
 					...event.data
 				},
-				addressing: toCall(open)
+				addressing: toCall(open.id)
 			}, { at });
 			const parts = db.select({
 				part: callPart,
@@ -3919,7 +3928,7 @@ function createCalls(db, now = Date.now) {
 				summary: callResultEvent(result, playerLabels(db)).content,
 				data: { call: callId },
 				dmOnly: true,
-				addressing: toCall(open)
+				addressing: toCall(open.id)
 			}, { at });
 			setAwaitingNarration(db, at);
 			return result;
@@ -5823,6 +5832,6 @@ var library = createCampaignLibrary({
 });
 /** The default root the New Campaign dialog suggests folders under. */
 var campaignRoot = defaultCampaignRoot(env);
-export { setAwaitingNarration as $, formatClock as $t, ABILITY_NAMES as A, believedName as At, createHitDiceCall as B, CurrentArcError as Bt, DmBusyError as C, ClockBackwardsError as Ct, DraftNotFoundError as D, floorsWaited as Dt, DmOnlyEditError as E, currentMinute as Et, TIERS as F, lintWorld as Ft, damageSequence as G, retireArc as Gt, openCall as H, currentArc as Ht, callInput as I, createWorld as It, sequenceText as J, ToolError as Jt, rollAll as K, reviseArc as Kt, callResultEvent as L, fieldNames as Lt, CallRefusedError as M, CharacterNotFoundError as Mt, DC_BY_TIER as N, CharacterValidationError as Nt, createDmChannels as O, present as Ot, PASS as P, hpState as Pt, nextEventId as Q, writeTool as Qt, cancelPendingCall as R, renderLinks as Rt, DeclarationRefusedError as S, deathSaveCall as St, ClaimRefusedError as T, advanceClock as Tt, saveKey as U, pastArcs as Ut, createPendingCall as V, createArc as Vt, attackSequence as W, resolveBeat as Wt, logActivity as X, expectVersion as Xt, currentStamp as Y, creationTool as Yt, logEvent as Z, readTool as Zt, closeSession as _, setConditions as _t, CampaignArchivedError as a, endCombat as at, sessionsView as b, equippable as bt, CampaignNotFoundError as c, refuseDuringCombat as ct, BeginRefusedError as d, applyDamage as dt, parseClock as en, followPending as et, SeedLockedError as f, applyHealing as ft, addConversationLine as g, saveBonus as gt, refuseLockedSeed as h, mustAct as ht, sessions as i, SESSION_LIVE_MESSAGE as in, combatState as it, CallClosedError as j, loadWizardRules as jt, playSheets as k, scenePlace as kt, NotACampaignFolderError as l, spendTurnResource as lt, creationStage as m, incapacitates as mt, library as n, characterRefs as nn, toTable as nt, CampaignExistsError as o, nextTurn as ot, StartOverRefusedError as p, combatant as pt, saveSequence as q, PLUGIN_NAME as qt, live as r, playerLabels as rn, addCombatants as rt, CampaignMissingError as s, orderText as st, campaignRoot as t, characterHolders as tn, toNote as tt, SessionLiveError as u, startCombat as ut, history as v, concentrate as vt, returnStrandedDrafts as w, SpotlightRefusedError as wt, DeclarationNotFoundError as x, isBodyArmor as xt, indexNarration as y, setConcentration as yt, createCalls as z, resolveLinks as zt };
+export { setAwaitingNarration as $, parseClock as $t, ABILITY_NAMES as A, loadWizardRules as At, createHitDiceCall as B, createArc as Bt, DmBusyError as C, currentMinute as Ct, DraftNotFoundError as D, toNote as Dt, DmOnlyEditError as E, scenePlace as Et, TIERS as F, createWorld as Ft, damageSequence as G, reviseArc as Gt, openCall as H, pastArcs as Ht, callInput as I, fieldNames as It, sequenceText as J, creationTool as Jt, rollAll as K, PLUGIN_NAME as Kt, callResultEvent as L, renderLinks as Lt, CallRefusedError as M, CharacterValidationError as Mt, DC_BY_TIER as N, hpState as Nt, createDmChannels as O, toPendingCall as Ot, PASS as P, lintWorld as Pt, nextEventId as Q, formatClock as Qt, cancelPendingCall as R, resolveLinks as Rt, DeclarationRefusedError as S, advanceClock as St, ClaimRefusedError as T, present as Tt, saveKey as U, resolveBeat as Ut, createPendingCall as V, currentArc as Vt, attackSequence as W, retireArc as Wt, logActivity as X, readTool as Xt, currentStamp as Y, expectVersion as Yt, logEvent as Z, writeTool as Zt, closeSession as _, equippable as _t, CampaignArchivedError as a, refuseDuringCombat as at, sessionsView as b, ClockBackwardsError as bt, CampaignNotFoundError as c, applyDamage as ct, BeginRefusedError as d, incapacitates as dt, characterHolders as en, addCombatants as et, SeedLockedError as f, mustAct as ft, addConversationLine as g, setConcentration as gt, refuseLockedSeed as h, concentrate as ht, sessions as i, orderText as it, CallClosedError as j, CharacterNotFoundError as jt, playSheets as k, believedName as kt, NotACampaignFolderError as l, applyHealing as lt, creationStage as m, setConditions as mt, library as n, playerLabels as nn, endCombat as nt, CampaignExistsError as o, spendTurnResource as ot, StartOverRefusedError as p, saveBonus as pt, saveSequence as q, ToolError as qt, live as r, SESSION_LIVE_MESSAGE as rn, nextTurn as rt, CampaignMissingError as s, startCombat as st, campaignRoot as t, characterRefs as tn, combatState as tt, SessionLiveError as u, combatant as ut, history as v, isBodyArmor as vt, returnStrandedDrafts as w, floorsWaited as wt, DeclarationNotFoundError as x, SpotlightRefusedError as xt, indexNarration as y, deathSaveCall as yt, createCalls as z, CurrentArcError as zt };
 
 //# sourceMappingURL=campaign.js.map
