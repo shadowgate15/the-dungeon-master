@@ -7,9 +7,19 @@ import { testLibrary } from '../../../testing/library'
 import type { CampaignLibrary } from '../campaign/library'
 import { addCharacter, fighterDraft } from '../character/test-characters'
 import type { Database } from '../db/connect'
-import { character } from '../db/schema'
+import { call, campaign, character, event } from '../db/schema'
 import { ToolError } from '../tools/contract'
-import { audienceFor, audienceReader, requireAsked, toCall, toNote, toTable } from './audience'
+import {
+  audienceFor,
+  audienceReader,
+  requireAsked,
+  settleCall,
+  toCall,
+  toNote,
+  toPendingCall,
+  toTable
+} from './audience'
+import { logEvent } from './log'
 
 let library: CampaignLibrary
 let db: Database
@@ -106,6 +116,67 @@ describe('the Audience module', () => {
       // Written just before Ash was created: Wren alone was the Party.
       expect(audienceReader(db, GUEST).tag([wren], createdAt - 1)).toBeUndefined()
       expect(audienceReader(db, GUEST).tag([wren], createdAt)).toEqual(['Wren'])
+    })
+  })
+
+  describe('unsettled entries', () => {
+    const pendingCall = () =>
+      db
+        .insert(call)
+        .values({
+          campaignId: db.select({ id: campaign.id }).from(campaign).get()!.id,
+          kind: 'roll_sequence',
+          state: 'pending',
+          createdAt: 1
+        })
+        .returning({ id: call.id })
+        .get().id
+    const dice = (id: string) =>
+      logEvent(
+        db,
+        { tool: 'attack', kind: 'rolls', summary: 'dice', addressing: toPendingCall(id) },
+        { at: 1 }
+      )
+    const stored = (id: number) =>
+      db
+        .select({ audience: event.audience, call: event.audienceCall })
+        .from(event)
+        .where(eq(event.id, id))
+        .get()
+
+    it('reaches no browser, however its placeholder reads', () => {
+      const id = dice(pendingCall())
+      const row = db.select().from(event).where(eq(event.id, id)).get()!
+      expect(audienceReader(db, GUEST).reaches(row.audience, row.audienceCall)).toBe(false)
+      expect(audienceReader(db, GUEST).reaches([], 'c1')).toBe(false)
+    })
+
+    it('settles once, to the Audience given, and refuses a second attempt', () => {
+      const callId = pendingCall()
+      const entry = dice(callId)
+
+      expect(settleCall(db, callId, toNote(db, ['char:ash']), { state: 'open' })).toBe(true)
+      expect(stored(entry)).toEqual({ audience: [ash], call: null })
+
+      expect(settleCall(db, callId, toTable, { state: 'cancelled' })).toBe(false)
+      expect(stored(entry)).toEqual({ audience: [ash], call: null })
+      expect(db.select().from(call).where(eq(call.id, callId)).get()).toMatchObject({
+        state: 'open',
+        audience: [ash]
+      })
+    })
+
+    it('takes the Party default as it is at that moment', () => {
+      const callId = pendingCall()
+      const entry = dice(callId)
+      const late = addCharacter(library, campaignId, fighterDraft('Late'))
+
+      settleCall(db, callId, toTable, { state: 'cancelled' })
+      expect(stored(entry)!.audience).toEqual([wren, ash, late])
+    })
+
+    it('keeps an empty Audience distinct: it still reaches every browser with a Claim', () => {
+      expect(audienceReader(db, GUEST).reaches([], null)).toBe(true)
     })
   })
 })

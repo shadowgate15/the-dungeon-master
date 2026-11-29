@@ -6,6 +6,7 @@ import type { Database, Queryable } from '../db/connect'
 import { event } from '../db/schema'
 import { campaignDice, type Dice } from '../dice'
 import { addConversationLine } from '../creation/conversation'
+import { followPending } from '../play/audience'
 import { currentStamp, logActivity, logEvent, nextEventId } from '../play/log'
 import {
   PLUGIN_NAME,
@@ -145,7 +146,11 @@ export function createToolHost({
         after,
         event: logged
       } = tool.run({ ...context, db: tx, stamp: { ...current, eventId } }, parsed.data)
-      logEvent(tx, { tool: tool.name, ...logged }, { stamp: current, at, id: eventId })
+      logEvent(
+        tx,
+        { tool: tool.name, ...logged, addressing: logged.addressing ?? followPending(tx, logged) },
+        { stamp: current, at, id: eventId }
+      )
       const line = activityLine(tool, parsed.data, result, logged.dmOnly ?? false)
       if (line) logActivity(tx, line, { at, afterEvent: eventId })
       // Closing a Session lapses every Character Claim.

@@ -29,6 +29,7 @@ import { applyDeathSave, rollsDeathSaves } from './death'
 import {
   audienceFor,
   audienceReader,
+  settleCall,
   requireAsked,
   toCall,
   toTable,
@@ -250,20 +251,14 @@ function attachPending(
     .where(eq(callPart.callId, id))
     .all()
   for (const who of asked) requireAsked(db, addressing, who)
-  const attached = db
-    .update(call)
-    .set({ state: 'open', openedBy, audience: audienceFor(db, addressing) })
-    .where(and(eq(call.id, id), eq(call.state, 'pending')))
-    .returning({ id: call.id })
-    .get()
-  if (!attached) {
+  if (!settleCall(db, id, addressing, { state: 'open', openedBy })) {
     throw new ToolError(
       'unknown_call',
       `No pending Call has the id ${id}`,
       'Attach a pending Call id an action tool returned, or pass the Call inline'
     )
   }
-  return attached.id
+  return id
 }
 
 /**
@@ -303,7 +298,6 @@ export function createPendingCall(
       text: prompt?.text ?? null,
       choices: prompt?.choices ?? [],
       state: 'pending',
-      audience: audienceFor(db, toTable),
       createdAt: at
     })
     .returning({ id: call.id })
@@ -348,7 +342,6 @@ export function createHitDiceCall(db: Queryable, parts: HitDicePart[], at: numbe
       kind: 'hit_dice',
       state: 'pending',
       text: 'How many Hit Dice do you spend?',
-      audience: audienceFor(db, toTable),
       createdAt: at
     })
     .returning({ id: call.id })
@@ -415,13 +408,8 @@ function waitingLine(db: Queryable): string[] {
 
 /** Drops a pending Call the DM won't attach; refused for any other Call. */
 export function cancelPendingCall(db: Queryable, id: string, at: number) {
-  const cancelled = db
-    .update(call)
-    .set({ state: 'cancelled', closedAt: at })
-    .where(and(eq(call.id, id), eq(call.state, 'pending')))
-    .returning({ id: call.id })
-    .get()
-  if (!cancelled) {
+  // Dice waiting on it reach the Party as it is now.
+  if (!settleCall(db, id, toTable, { state: 'cancelled', closedAt: at })) {
     throw new ToolError(
       'unknown_call',
       `No pending Call has the id ${id}`,

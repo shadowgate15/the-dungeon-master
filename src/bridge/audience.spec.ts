@@ -113,3 +113,85 @@ describe('Audience', () => {
     expect(server.play.sessionHistory(campaignId, GUEST).sessions).toHaveLength(1)
   })
 })
+
+describe('NPC dice follow their Call', () => {
+  const npcSave = async () => {
+    const grik = (
+      await dm.call('establish', {
+        type: 'npc',
+        name: 'Grik',
+        fields: { stat_block: 'monster:goblin' }
+      })
+    ).payload.handle as string
+    await dm.call('reveal', { of: grik })
+    const forced = await dm.call('force_save', {
+      targets: ['char:ash', grik],
+      ability: 'dex',
+      dc: 13,
+      on_fail: { damage: '2d6', type: 'fire' },
+      on_success: 'half',
+      source: 'Fire trap'
+    })
+    expect(forced.isError).toBe(false)
+    return forced.payload.pending_call as string
+  }
+  const npcDice = (browser: string) =>
+    timeline(browser).entries.filter((e) => e.type === 'roll' && e.what === 'Dexterity save')
+
+  it('keeps them from every browser while the Call is pending', async () => {
+    await npcSave()
+    expect(npcDice(GUEST)).toEqual([])
+    expect(npcDice(HOST)).toEqual([])
+  })
+
+  it('shows them only to the attaching Narration’s Audience', async () => {
+    const id = await npcSave()
+    const out = await dm.call('narrate', { text: 'Flames!', to: ['char:ash'], call: id })
+    expect(out.isError).toBe(false)
+
+    expect(npcDice(GUEST).length).toBeGreaterThan(0)
+    expect(npcDice(HOST)).toEqual([])
+  })
+
+  it('shows them to every browser when the Call is cancelled', async () => {
+    const id = await npcSave()
+    expect((await dm.call('cancel_call', { id })).isError).toBe(false)
+
+    expect(npcDice(GUEST).length).toBeGreaterThan(0)
+    expect(npcDice(HOST).length).toBeGreaterThan(0)
+  })
+
+  it('shows them to every browser when the turn drops the Call', async () => {
+    await npcSave()
+    server.play.stopCheck(campaignId, true)
+
+    expect(npcDice(GUEST).length).toBeGreaterThan(0)
+    expect(npcDice(HOST).length).toBeGreaterThan(0)
+  })
+
+  it('shows NPC dice that leave no pending Call to every browser', async () => {
+    await dm.call('establish', {
+      type: 'npc',
+      name: 'Grik',
+      fields: { stat_block: 'monster:goblin' }
+    })
+    const out = await dm.call('force_save', {
+      targets: ['npc:grik'],
+      ability: 'dex',
+      dc: 13,
+      on_fail: { damage: '2d6', type: 'fire' },
+      source: 'Fire trap'
+    })
+    expect(out.isError, JSON.stringify(out.payload)).toBe(false)
+    expect(npcDice(GUEST).length).toBeGreaterThan(0)
+    expect(npcDice(HOST).length).toBeGreaterThan(0)
+  })
+
+  it('refuses a pending Call asking a Character outside the Narration, settling nothing', async () => {
+    const id = await npcSave()
+    const out = await dm.call('narrate', { text: 'Flames!', to: ['char:wren'], call: id })
+    expect(out.isError).toBe(true)
+    expect(npcDice(GUEST)).toEqual([])
+    expect(npcDice(HOST)).toEqual([])
+  })
+})
