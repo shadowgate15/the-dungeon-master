@@ -120,6 +120,7 @@
   const attached = $derived(sessions.data.includes(data.campaign.id))
 
   // Ending lasts until the DM leaves; the next Session starts with the button live again.
+  let menuOpen = $state(false)
   let ending = $state(false)
   $effect(() => {
     if (!attached) ending = false
@@ -151,16 +152,68 @@
       >{data.campaign.name}</Link
     >
     <DmBadge size="sm" {attached} />
-    <Link
-      href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })}
-      class="ml-auto text-sm">Journal and Session history</Link
-    >
-    <Button size="sm" variant="secondary" onclick={() => (seatOpen = true)}>Your Characters</Button>
-    {#if data.isHost}
-      <Button size="sm" variant="secondary" disabled={!attached || archived || ending} onclick={end}
-        >{ending ? 'Ending the session…' : 'End Session'}</Button
+    <div class="ml-auto hidden items-center gap-3 lg:flex">
+      <Link href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })} class="text-sm"
+        >Journal and Session history</Link
       >
-    {/if}
+      <Button size="sm" variant="secondary" onclick={() => (seatOpen = true)}
+        >Your Characters</Button
+      >
+      {#if data.isHost}
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!attached || archived || ending}
+          onclick={end}>{ending ? 'Ending the session…' : 'End Session'}</Button
+        >
+      {/if}
+    </div>
+    <div class="relative ml-auto lg:hidden">
+      <button
+        type="button"
+        class="min-h-11 min-w-11 rounded-control border border-control-border bg-raised text-text"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        onclick={() => (menuOpen = !menuOpen)}>⋯</button
+      >
+      {#if menuOpen}
+        <div
+          role="menu"
+          tabindex="-1"
+          class="absolute right-0 z-20 mt-1 flex w-60 flex-col rounded-control border border-control-border bg-raised py-1 shadow-lg"
+          onkeydown={(e) => e.key === 'Escape' && (menuOpen = false)}
+        >
+          <a
+            role="menuitem"
+            class="flex min-h-11 items-center px-3 text-sm text-text no-underline hover:bg-surface"
+            href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })}
+            >Journal and Session history</a
+          >
+          <button
+            type="button"
+            role="menuitem"
+            class="flex min-h-11 items-center px-3 text-left text-sm hover:bg-surface"
+            onclick={() => {
+              menuOpen = false
+              seatOpen = true
+            }}>Your Characters</button
+          >
+          {#if data.isHost}
+            <button
+              type="button"
+              role="menuitem"
+              class="flex min-h-11 items-center px-3 text-left text-sm hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!attached || archived || ending}
+              onclick={() => {
+                menuOpen = false
+                end()
+              }}>{ending ? 'Ending the session…' : 'End Session'}</button
+            >
+          {/if}
+        </div>
+      {/if}
+    </div>
   </header>
 
   <main
