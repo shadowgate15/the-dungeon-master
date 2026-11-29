@@ -3079,7 +3079,7 @@ function audienceReader(db, browser) {
 		createdAt: character.createdAt
 	}).from(character).orderBy(sql`rowid`).all();
 	return {
-		reaches: (audience, awaitingCall = null) => awaitingCall === null && claimed.size > 0 && (audience === null || audience.length === 0 || audience.some((id) => claimed.has(id))),
+		reaches: (audience, awaitingCall = null) => awaitingCall === null && claimed.size > 0 && audience !== null && (audience.length === 0 || audience.some((id) => claimed.has(id))),
 		tag(audience, at) {
 			if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return void 0;
 			return party.filter((c) => audience.includes(c.id)).map((c) => c.name);

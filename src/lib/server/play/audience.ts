@@ -142,10 +142,10 @@ export function settleCall(
 /** What one browser may read: its Claims decide, and the Party decides the tag. */
 export type AudienceReader = {
   /**
-   * Whether an Audience reaches at least one of the browser's Claimed Characters. An empty (or
-   * missing) Audience was written before the Party had any Character, so it reaches every browser
-   * with a Claim; a browser with none sees nothing. An entry still awaiting its pending Call
-   * (`awaitingCall`) has an unsettled Audience and reaches no browser.
+   * Whether an Audience reaches at least one of the browser's Claimed Characters. An empty
+   * Audience was written before the Party had any Character, so it reaches every browser with a
+   * Claim; a missing (unsettled) Audience reaches nobody, and neither does an entry still awaiting
+   * its pending Call (`awaitingCall`). A browser with no Claim sees nothing.
    */
   reaches(audience: readonly string[] | null, awaitingCall?: string | null): boolean
   /**
@@ -174,7 +174,8 @@ export function audienceReader(db: Queryable, browser: string): AudienceReader {
     reaches: (audience, awaitingCall = null) =>
       awaitingCall === null &&
       claimed.size > 0 &&
-      (audience === null || audience.length === 0 || audience.some((id) => claimed.has(id))),
+      audience !== null &&
+      (audience.length === 0 || audience.some((id) => claimed.has(id))),
     tag(audience, at) {
       if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return undefined
       return party.filter((c) => audience.includes(c.id)).map((c) => c.name)
