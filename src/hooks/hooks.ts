@@ -69,10 +69,8 @@ export async function runHook(
     // What the mod band shows: the same runtime file `dm` prints its URLs from.
     const runtime = readRuntimeFile(userStateDir(env))
     if (!runtime) return undefined
-    const lines =
-      runtime.mode === 'lan' && runtime.joinUrls?.length
-        ? runtime.joinUrls
-        : [`http://localhost:${runtime.port}`]
+    const local = `http://localhost:${runtime.port}`
+    const lines = runtime.mode === 'lan' ? [local, ...(runtime.joinUrls ?? [])] : [local]
     return { lines }
   }
 

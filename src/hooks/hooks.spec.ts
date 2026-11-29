@@ -157,12 +157,12 @@ describe('Band', () => {
     expect(await band()).toEqual({ lines: [`http://localhost:${port}`] })
   })
 
-  it('shows the join URLs in LAN mode', async () => {
+  it('shows the localhost URL and the join URLs in LAN mode', async () => {
     const runtime = readRuntimeFile(home)!
     const joinUrls = ['http://192.168.1.20:4000', 'http://table.local:4000']
     writeRuntimeFile(home, { ...runtime, mode: 'lan', joinUrls })
 
-    expect(await band()).toEqual({ lines: joinUrls })
+    expect(await band()).toEqual({ lines: [`http://localhost:${runtime.port}`, ...joinUrls] })
   })
 
   it('draws nothing when the server is not running', async () => {
