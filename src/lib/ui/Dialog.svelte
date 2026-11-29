@@ -56,7 +56,7 @@
     if (!open) onclose?.()
   }}
   class={[
-    'm-auto max-h-[calc(100dvh-2rem)] w-[min(72rem,calc(100vw-2rem))] overflow-y-auto rounded-panel border border-border bg-surface p-6 text-text shadow-overlay backdrop:bg-black/50',
+    'm-auto w-[min(72rem,calc(100vw-2rem))] rounded-panel border border-border bg-surface p-6 text-text shadow-overlay backdrop:bg-black/50',
     className
   ]}
   {...rest}

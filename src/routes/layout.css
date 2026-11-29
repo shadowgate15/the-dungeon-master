@@ -141,9 +141,9 @@
   }
 }
 
-/* A modal dialog on a phone keeps the page behind it still; the dialog scrolls itself. */
+/* Take a seat on a phone keeps the play console behind it still; its rows scroll instead. */
 @media (max-width: 63.999rem) {
-  html:has(dialog:modal) {
+  html:has(dialog[data-seat]:modal) {
     overflow: hidden;
   }
 }
