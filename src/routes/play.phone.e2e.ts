@@ -182,3 +182,54 @@ test('on a phone the header fits one row and the ⋯ menu holds Journal, Your Ch
   await page.getByRole('menuitem', { name: 'Journal and Session history' }).click()
   await expect(page).toHaveURL(new RegExp(`/campaigns/${campaign}/journal`))
 })
+
+test('on a phone the Story tab shows an unread dot for new Narration and a Call waiting marker, and never switches tabs', async ({
+  page
+}) => {
+  const { id: campaign, folder } = await createCampaign(page, unique('Phone Badges'))
+  await addFighter(page, campaign, 'Wren')
+  dm = await startFakeDm({ folder, home: E2E_HOME })
+
+  await page.goto(`/campaigns/${campaign}/play`)
+  await page.waitForLoadState('networkidle')
+  const tabs = page.getByRole('tablist', { name: 'Console panes' })
+  const storyTab = tabs.getByRole('tab', { name: /^Story/ })
+  await expect(storyTab).toHaveAccessibleName('Story')
+
+  // Narration on the Story tab itself marks nothing.
+  await dm.call('narrate', { text: 'The fire pops.' })
+  await expect(page.getByText('The fire pops.')).toBeVisible()
+  await expect(storyTab).toHaveAccessibleName('Story')
+
+  await tabs.getByRole('tab', { name: 'Character' }).click()
+  await dm.call('narrate', { text: 'A door creaks open.' })
+  await expect(tabs.getByRole('tab', { name: 'Story, unread Narration' })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Character' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+
+  await tabs.getByRole('tab', { name: 'Story, unread Narration' }).click()
+  await expect(storyTab).toHaveAccessibleName('Story')
+
+  // An open Call this browser answers stays marked while the Player is elsewhere.
+  await tabs.getByRole('tab', { name: 'Scene' }).click()
+  await dm.call('narrate', {
+    text: 'The lock is old and rusted.',
+    call: {
+      kind: 'check',
+      character: 'Wren',
+      skill: 'sleight-of-hand',
+      tier: 'hard',
+      reason: 'The lock is old and stiff'
+    }
+  })
+  await expect(tabs.getByRole('tab', { name: /Story, Call waiting/ })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: 'Scene' })).toHaveAttribute('aria-selected', 'true')
+  await tabs.getByRole('tab', { name: 'Character' }).click()
+  await expect(tabs.getByRole('tab', { name: /Story, Call waiting/ })).toBeVisible()
+
+  await tabs.getByRole('tab', { name: /Story, Call waiting/ }).click()
+  await expect(page.getByRole('region', { name: 'Call' })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: /^Story/ })).toHaveAccessibleName('Story')
+})
