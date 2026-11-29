@@ -86,12 +86,10 @@ test('on a phone the header fits one row and the ⋯ menu holds Journal, Your Ch
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
   )
   expect(overflow).toBeLessThanOrEqual(0)
-  const header = page.getByRole('banner').last()
   await expect(page.getByRole('link', { name: 'Journal and Session history' })).toBeHidden()
 
   const more = page.getByRole('button', { name: 'More' })
   expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-  void header
   await more.click()
   const items = page.getByRole('menuitem')
   for (const item of await items.all()) {
