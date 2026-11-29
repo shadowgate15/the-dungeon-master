@@ -6,7 +6,7 @@ import type { RollOutcome, Timeline, TimelineEntry } from '#lib/play/timeline.ts
 import type { Queryable } from '../db/connect'
 import type { Stamp } from '../tools/contract'
 import { activityLine, campaign, character, event, session } from '../db/schema'
-import { audienceFor, audienceReader, toTable, type Addressing } from './audience'
+import { audienceFor, audienceReader, awaitedCall, toTable, type Addressing } from './audience'
 import { openCallView } from './calls'
 import { currentMinute } from './scene'
 
@@ -84,6 +84,7 @@ export function logEvent(
       data: entry.data ?? null,
       dmOnly: entry.dmOnly ?? false,
       audience: audienceFor(db, entry.addressing ?? toTable),
+      audienceCall: awaitedCall(entry.addressing ?? toTable),
       createdAt: at
     })
     .run()
@@ -271,7 +272,7 @@ export function timeline(db: Queryable, browser: string): Timeline {
   }
   for (const e of db.select().from(event).orderBy(asc(event.id)).all()) {
     flushUntil(e.id)
-    if (!audience.reaches(e.audience)) continue
+    if (!audience.reaches(e.audience, e.audienceCall)) continue
     const tag = audience.tag(e.audience, e.createdAt)
     for (const entry of entriesFor(e, shown, browser))
       entries.push(tag ? { ...entry, audience: tag } : entry)

@@ -162,6 +162,13 @@
       "when": 1795805545366,
       "tag": "0022_summary_audience",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1795916867024,
+      "tag": "0023_event_audience_call",
+      "breakpoints": true
     }
   ]
 }

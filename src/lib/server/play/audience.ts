@@ -1,6 +1,6 @@
-import { eq, ne, sql } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import type { Queryable } from '../db/connect'
-import { character } from '../db/schema'
+import { call, character, event } from '../db/schema'
 import { characterRefs } from '../knowledge/holders'
 import { ToolError } from '../tools/contract'
 
@@ -18,6 +18,11 @@ export type Addressing =
   | { to: 'note'; characters: readonly string[] }
   /** Part of a Call: it takes the Audience the Call already has. */
   | { to: 'call'; audience: readonly string[] }
+  /**
+   * Dice tied to a pending Call (by id): unsettled, read by no browser, until the Call is attached,
+   * cancelled or dropped and `settleCall` gives them an Audience.
+   */
+  | { to: 'pending'; call: string }
 
 export const toTable: Addressing = { to: 'table' }
 
@@ -26,6 +31,31 @@ export const toCall = (call: { audience: readonly string[] }): Addressing => ({
   to: 'call',
   audience: call.audience
 })
+
+/** Tied to the pending Call `id`, whose settling decides who reads it. */
+export const toPendingCall = (id: string): Addressing => ({ to: 'pending', call: id })
+
+/** The pending Call an entry addressed this way waits on; null when its Audience is settled now. */
+export const awaitedCall = (addressing: Addressing): string | null =>
+  addressing.to === 'pending' ? addressing.call : null
+
+/**
+ * How a tool's Event is addressed when it leaves no `addressing` of its own: dice tied to a Call
+ * that is still pending follow that Call; anything else is for the table.
+ */
+export function followPending(
+  db: Queryable,
+  logged: { kind: string; data?: Record<string, unknown> }
+): Addressing {
+  const id = logged.data?.call
+  if (logged.kind !== 'rolls' || typeof id !== 'string') return toTable
+  const pending = db
+    .select({ id: call.id })
+    .from(call)
+    .where(and(eq(call.id, id), eq(call.state, 'pending')))
+    .get()
+  return pending ? toPendingCall(id) : toTable
+}
 
 /**
  * A passed note to the Characters `handles` names. An empty list or a handle that is not a Party
@@ -58,6 +88,8 @@ export function toNote(db: Queryable, handles: readonly string[]): Addressing {
 export function audienceFor(db: Queryable, addressing: Addressing): string[] {
   if (addressing.to === 'note') return [...addressing.characters]
   if (addressing.to === 'call') return [...addressing.audience]
+  // Unsettled: the placeholder is never read while the entry waits on its Call.
+  if (addressing.to === 'pending') return []
   // The Party now: every Character that has not departed, in join order. A departed Character
   // who Rejoins never hears what was said meanwhile.
   return db
@@ -83,14 +115,39 @@ export function requireAsked(
   )
 }
 
+/**
+ * Settles a pending Call once, as it is attached, cancelled or dropped: the Call and every entry
+ * waiting on it take the Audience `addressing` gives, together with `changes` (its new state).
+ * Returns false and changes nothing when the Call is not pending, so an Audience is never
+ * settled twice.
+ */
+export function settleCall(
+  db: Queryable,
+  id: string,
+  addressing: Addressing,
+  changes: Partial<typeof call.$inferInsert>
+): boolean {
+  const audience = audienceFor(db, addressing)
+  const settled = db
+    .update(call)
+    .set({ ...changes, audience })
+    .where(and(eq(call.id, id), eq(call.state, 'pending')))
+    .returning({ id: call.id })
+    .get()
+  if (!settled) return false
+  db.update(event).set({ audience, audienceCall: null }).where(eq(event.audienceCall, id)).run()
+  return true
+}
+
 /** What one browser may read: its Claims decide, and the Party decides the tag. */
 export type AudienceReader = {
   /**
    * Whether an Audience reaches at least one of the browser's Claimed Characters. An empty
    * Audience was written before the Party had any Character, so it reaches every browser with a
-   * Claim; a missing (unsettled) Audience reaches nobody. A browser with no Claim sees nothing.
+   * Claim; a missing (unsettled) Audience reaches nobody, and neither does an entry still awaiting
+   * its pending Call (`awaitingCall`). A browser with no Claim sees nothing.
    */
-  reaches(audience: readonly string[] | null): boolean
+  reaches(audience: readonly string[] | null, awaitingCall?: string | null): boolean
   /**
    * The names of an Audience narrower than the Party it was written to, for the "🔒 to" tag;
    * undefined otherwise. The Party then is every Character created by `at`, so a Character who
@@ -114,7 +171,8 @@ export function audienceReader(db: Queryable, browser: string): AudienceReader {
     .orderBy(sql`rowid`)
     .all()
   return {
-    reaches: (audience) =>
+    reaches: (audience, awaitingCall = null) =>
+      awaitingCall === null &&
       claimed.size > 0 &&
       audience !== null &&
       (audience.length === 0 || audience.some((id) => claimed.has(id))),

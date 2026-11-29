@@ -115,6 +115,11 @@ export const event = sqliteTable('event', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
+  /**
+   * The pending Call this entry's Audience waits on: while set, the Audience is unsettled and no
+   * browser reads the entry. Settling writes the Audience once and clears this (ADR 0008).
+   */
+  audienceCall: text('audience_call'),
   createdAt: integer('created_at').notNull()
 })
 

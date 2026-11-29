@@ -1,0 +1,1 @@
+ALTER TABLE `event` ADD `audience_call` text;
