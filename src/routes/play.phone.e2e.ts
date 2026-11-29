@@ -70,3 +70,42 @@ test('a Player on a phone reads the Narration, then scrolls to the Character she
   const viewport = await page.locator('meta[name="viewport"]').getAttribute('content')
   expect(viewport).not.toMatch(/maximum-scale|user-scalable/)
 })
+
+test('on a phone the header fits one row and the ⋯ menu holds Journal, Your Characters and End Session', async ({
+  page
+}) => {
+  const { id: campaign, folder } = await createCampaign(page, unique('Phone Menu'))
+  await addFighter(page, campaign, 'Wren')
+  dm = await startFakeDm({ folder, home: E2E_HOME })
+
+  await page.goto(`/campaigns/${campaign}/play`)
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('tabpanel', { name: 'Wren' })).toBeAttached()
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+  const header = page.getByRole('banner').last()
+  await expect(page.getByRole('link', { name: 'Journal and Session history' })).toBeHidden()
+
+  const more = page.getByRole('button', { name: 'More' })
+  expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  void header
+  await more.click()
+  const items = page.getByRole('menuitem')
+  for (const item of await items.all()) {
+    expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(page.getByRole('menuitem', { name: 'Journal and Session history' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Your Characters' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'End Session' })).toBeEnabled()
+
+  await page.getByRole('menuitem', { name: 'Your Characters' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Journal and Session history' }).click()
+  await expect(page).toHaveURL(new RegExp(`/campaigns/${campaign}/journal`))
+})
