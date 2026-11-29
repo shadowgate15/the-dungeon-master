@@ -1,0 +1,72 @@
+import { expect, test, type Page } from '@playwright/test'
+import { unique } from '../testing/unique'
+import { fighterDraft } from '../lib/server/character/test-characters'
+import { startFakeDm, type FakeDm } from '../testing/fake-dm'
+import { E2E_HOME } from '../../playwright.config'
+
+/** Creates a Campaign through the New Campaign dialog; returns its id and folder. */
+async function createCampaign(page: Page, name: string) {
+  await page.goto('/campaigns')
+  await page.waitForLoadState('networkidle')
+  await page.getByRole('link', { name: 'New Campaign' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New Campaign' })
+  await dialog.getByLabel('Name', { exact: true }).fill(name)
+  const folder = await dialog.getByLabel('Folder').inputValue()
+  await dialog.getByRole('button', { name: 'Create Campaign' }).click()
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+  return { id: page.url().split('/').at(-1)!, folder }
+}
+
+/** Saves a finished Fighter into the Party through the Party step's draft API. */
+async function addFighter(page: Page, campaign: string, name: string) {
+  await page.goto(`/campaigns/${campaign}/party`)
+  await page.waitForLoadState('networkidle')
+  await page.getByRole('button', { name: 'New Character' }).click()
+  await expect(page).toHaveURL(/\/party\?draft=/)
+  const draft = new URL(page.url()).searchParams.get('draft')!
+  const res = await page.request.post(`/api/campaigns/${campaign}/drafts/${draft}/save`, {
+    data: { draft: fighterDraft(name), step: 'review' }
+  })
+  expect(res.status()).toBe(201)
+}
+
+let dm: FakeDm | undefined
+test.afterEach(async () => {
+  await dm?.kill()
+  dm = undefined
+})
+
+test('a Player on a phone reads the Narration, then scrolls to the Character sheet and the Rail', async ({
+  page
+}) => {
+  const { id: campaign, folder } = await createCampaign(page, unique('Phone Test'))
+  await addFighter(page, campaign, 'Wren')
+  dm = await startFakeDm({ folder, home: E2E_HOME })
+  await dm.call('narrate', { text: 'Rain hammers the tavern roof.' })
+
+  await page.goto(`/campaigns/${campaign}/play`)
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('tabpanel', { name: 'Wren' })).toBeAttached()
+
+  await expect(
+    page.getByRole('list', { name: 'Timeline' }).getByText('Rain hammers the tavern roof.')
+  ).toBeInViewport()
+
+  const sheet = page.getByRole('tabpanel', { name: 'Wren' })
+  const story = await page.getByRole('region', { name: 'Story' }).boundingBox()
+  expect(story!.y).toBeLessThan((await sheet.boundingBox())!.y)
+  const rail = page.getByRole('complementary', { name: 'Scene' })
+  await sheet.scrollIntoViewIfNeeded()
+  await expect(sheet).toBeInViewport()
+  await rail.scrollIntoViewIfNeeded()
+  await expect(rail).toBeInViewport()
+  const [sheetBox, railBox] = [await sheet.boundingBox(), await rail.boundingBox()]
+  expect(railBox!.y).toBeGreaterThan(sheetBox!.y)
+
+  const composer = page.getByRole('textbox', { name: 'What does Wren do?' })
+  const fontSize = await composer.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  expect(fontSize).toBeGreaterThanOrEqual(16)
+
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute('content')
+  expect(viewport).not.toMatch(/maximum-scale|user-scalable/)
+})

@@ -145,7 +145,7 @@
 
 <svelte:head><title>{data.campaign.name} · Play</title></svelte:head>
 
-<div class="flex h-[calc(100dvh-3rem)] flex-col gap-2 overflow-hidden p-3">
+<div class="flex flex-col gap-2 p-3 lg:h-[calc(100dvh-3rem)] lg:overflow-hidden">
   <header class="flex shrink-0 items-center gap-3">
     <Link href={resolve('/campaigns/[id]', { id: data.campaign.id })} class="text-sm"
       >{data.campaign.name}</Link
@@ -165,7 +165,7 @@
 
   <main
     class={[
-      'grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_minmax(0,1fr)_15rem]',
+      'grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[20rem_minmax(0,1fr)_15rem]',
       !seated && 'pointer-events-none opacity-40'
     ]}
     aria-label="Play console"
@@ -183,7 +183,10 @@
         : (id, details) => saveDetails(data.campaign.id, id, details)}
     />
 
-    <section aria-label="Story" class="flex min-h-0 flex-col gap-2">
+    <section
+      aria-label="Story"
+      class="order-first flex min-h-[70dvh] flex-col gap-2 lg:order-none lg:min-h-0"
+    >
       <Timeline
         entries={seated ? timeline.data.entries : []}
         awaitingSince={timeline.data.awaitingSince}
