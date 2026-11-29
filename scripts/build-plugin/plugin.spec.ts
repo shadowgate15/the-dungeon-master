@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { builtinModules } from 'node:module'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SERVER_BUILD } from './build'
@@ -20,6 +21,25 @@ const listFiles = (dir: string): string[] =>
     .filter((e) => e.isFile())
     .map((e) => path.relative(dir, path.join(e.parentPath, e.name)))
     .sort()
+
+/** The package a bare import specifier names: `pkg` for `pkg/sub`, `@scope/pkg` for `@scope/pkg/sub`. */
+const packageName = (specifier: string) =>
+  specifier
+    .split('/')
+    .slice(0, specifier.startsWith('@') ? 2 : 1)
+    .join('/')
+
+/** Every bare package a built module imports, statically or dynamically, outside comments. */
+function bareImports(source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  const specifiers = [
+    ...code.matchAll(/^\s*(?:import|export)\b[^'"`;]*?\bfrom\s*["']([^"']+)["']/gm),
+    ...code.matchAll(/^\s*import\s*["']([^"']+)["']/gm),
+    ...code.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)
+  ].map((m) => m[1])
+  // `${…}` is code SvelteKit generates inside a template literal, not an import of its own.
+  return specifiers.filter((s) => !s.startsWith('.') && !s.startsWith('/') && !s.includes('${'))
+}
 
 describe('the plugin as a marketplace installs it', () => {
   it('is the marketplace plugin of the same name, sourced from plugin/', () => {
@@ -70,5 +90,29 @@ describe('the plugin as a marketplace installs it', () => {
     expect(
       fs.existsSync(path.join(vendored, `prebuilds/${process.platform}-${process.arch}.node`))
     ).toBe(true)
+  })
+
+  it('imports only Node built-ins and the packages it vendors', () => {
+    const builtins = new Set(builtinModules)
+    const vendored = new Set(
+      fs
+        .readdirSync(path.join(SERVER_BUILD, 'node_modules'))
+        .flatMap((name) =>
+          name.startsWith('@')
+            ? fs
+                .readdirSync(path.join(SERVER_BUILD, 'node_modules', name))
+                .map((sub) => `${name}/${sub}`)
+            : [name]
+        )
+    )
+    const missing = listFiles(SERVER_BUILD)
+      .filter((file) => /\.m?js$/.test(file) && !file.startsWith('node_modules'))
+      .flatMap((file) =>
+        bareImports(fs.readFileSync(path.join(SERVER_BUILD, file), 'utf8'))
+          .filter((s) => !s.startsWith('node:') && !builtins.has(s))
+          .filter((s) => !vendored.has(packageName(s)))
+          .map((s) => `${file}: ${s}`)
+      )
+    expect(missing).toEqual([])
   })
 })
