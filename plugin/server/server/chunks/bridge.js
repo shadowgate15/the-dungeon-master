@@ -1,5 +1,5 @@
 import { H as ENTITY_TYPES, I as belief, J as classTable, L as entity, O as event, St as DUNGEON_MASTER_VERSION, W as handleKind, X as race, Y as equipment, _ as character, a as createRulesRepository, bt as DUNGEON_MASTER_LAN, f as userStateDir, ft as ne, g as campaign, it as eq, lt as isNull, mt as sql, pt as or, q as background, rt as and, st as inArray, tt as asc, x as characterItem, xt as DUNGEON_MASTER_PORT, y as characterDraft, yt as DUNGEON_MASTER_HOME, z as fact } from "./seed.js";
-import { $ as partyAudience, $t as characterHolders, A as ABILITY_NAMES, B as createHitDiceCall, Bt as currentArc, Ct as advanceClock, Dt as scenePlace, Et as present, F as TIERS, Ft as fieldNames, G as damageSequence, Gt as PLUGIN_NAME, H as openCall, Ht as resolveBeat, I as callInput, It as renderLinks, J as sequenceText, Jt as expectVersion, K as rollAll, Kt as ToolError, L as callResultEvent, Lt as resolveLinks, Mt as hpState, N as DC_BY_TIER, Nt as lintWorld, O as createDmChannels, Ot as believedName, P as PASS, Pt as createWorld, Q as nextEventId, Qt as parseClock, R as cancelPendingCall, Rt as CurrentArcError, Tt as floorsWaited, U as saveKey, Ut as retireArc, V as createPendingCall, Vt as pastArcs, W as attackSequence, Wt as reviseArc, X as logActivity, Xt as writeTool, Y as currentStamp, Yt as readTool, Z as logEvent, Zt as formatClock, _ as closeSession, _t as setConcentration, at as orderText, b as sessionsView, bt as deathSaveCall, c as CampaignNotFoundError, ct as startCombat, dt as combatant, en as characterRefs, et as setAwaitingNarration, f as SeedLockedError, ft as incapacitates, g as addConversationLine, gt as concentrate, h as refuseLockedSeed, ht as setConditions, i as sessions, it as nextTurn, k as playSheets, kt as loadWizardRules, l as NotACampaignFolderError, lt as applyDamage, m as creationStage, mt as saveBonus, n as library, nn as SESSION_LIVE_MESSAGE, nt as combatState, ot as refuseDuringCombat, pt as mustAct, q as saveSequence, qt as creationTool, r as live, rt as endCombat, st as spendTurnResource, tn as playerLabels, tt as addCombatants, ut as applyHealing, v as history, vt as equippable, w as returnStrandedDrafts, wt as currentMinute, xt as ClockBackwardsError, y as indexNarration, yt as isBodyArmor, z as createCalls, zt as createArc } from "./campaign.js";
+import { $ as setAwaitingNarration, $t as parseClock, A as ABILITY_NAMES, At as loadWizardRules, B as createHitDiceCall, Bt as createArc, Dt as present, Et as floorsWaited, F as TIERS, Ft as createWorld, G as damageSequence, Gt as reviseArc, H as openCall, Ht as pastArcs, I as callInput, It as fieldNames, J as sequenceText, Jt as creationTool, K as rollAll, Kt as PLUGIN_NAME, L as callResultEvent, Lt as renderLinks, N as DC_BY_TIER, Nt as hpState, O as createDmChannels, Ot as scenePlace, P as PASS, Pt as lintWorld, Q as nextEventId, Qt as formatClock, R as cancelPendingCall, Rt as resolveLinks, St as ClockBackwardsError, Tt as currentMinute, U as saveKey, Ut as resolveBeat, V as createPendingCall, Vt as currentArc, W as attackSequence, Wt as retireArc, X as logActivity, Xt as readTool, Y as currentStamp, Yt as expectVersion, Z as logEvent, Zt as writeTool, _ as closeSession, _t as concentrate, at as nextTurn, b as sessionsView, bt as isBodyArmor, c as CampaignNotFoundError, ct as spendTurnResource, dt as applyHealing, en as characterHolders, et as toNote, f as SeedLockedError, ft as combatant, g as addConversationLine, gt as setConditions, h as refuseLockedSeed, ht as saveBonus, i as sessions, it as endCombat, k as playSheets, kt as believedName, l as NotACampaignFolderError, lt as startCombat, m as creationStage, mt as mustAct, n as library, nn as playerLabels, nt as addCombatants, ot as orderText, pt as incapacitates, q as saveSequence, qt as ToolError, r as live, rn as SESSION_LIVE_MESSAGE, rt as combatState, st as refuseDuringCombat, tn as characterRefs, tt as toTable, ut as applyDamage, v as history, vt as setConcentration, w as returnStrandedDrafts, wt as advanceClock, xt as deathSaveCall, y as indexNarration, yt as equippable, z as createCalls, zt as CurrentArcError } from "./campaign.js";
 import { i as joinUrls, t as lanAccess } from "./lan-access.js";
 import { _ as prettifyError, a as discriminatedUnion, c as literal, d as record, f as strictObject, g as toJSONSchema, h as unknown, i as boolean, l as number, m as union, o as int, p as string, r as array, t as _enum, u as object } from "./schemas.js";
 import { n as CampaignSeedError, o as parseCampaignSeed, r as campaignSeedCard, t as CAMPAIGN_SEED_FIELDS } from "./seed2.js";
@@ -2138,21 +2138,8 @@ function speaker({ db }, handle) {
 	if (!found || found.type !== "npc" || found.retiredAt !== null) throw ToolError.unknownHandle(handle);
 	return found;
 }
-/**
-* The Audience of a Narration: the Party's Characters, or only those `to` names (a passed note).
-* An empty list or a handle that is not a Party Character is refused (ADR 0008).
-*/
-function audienceOf(ctx, to) {
-	if (to === void 0) return partyAudience(ctx.db);
-	if (to.length === 0) throw new ToolError("invalid_input", "`to` names nobody, so no Character would read it", "Name at least one Party Character, or leave `to` out to narrate to the whole Party");
-	const party = characterRefs(ctx.db);
-	const ids = to.map((handle) => {
-		const found = party.find((c) => c.handle === handle);
-		if (!found) throw new ToolError("not_in_party", `${handle} is not a Party Character`, "Pass Party Character handles (char:<name>) in `to`");
-		return found.row.id;
-	});
-	return [...new Set(ids)];
-}
+/** What a Narration is addressed to: the table, or a passed note to the `to` Characters. */
+var addressingOf = (ctx, to) => to === void 0 ? toTable : toNote(ctx.db, to);
 /** Telling the Players what happens. */
 var narrationTools = [writeTool({
 	name: "narrate",
@@ -2167,7 +2154,7 @@ var narrationTools = [writeTool({
 	}),
 	activity: null,
 	run: (ctx, { text, voice, voice_label, call, recap = false, to }) => {
-		const audience = audienceOf(ctx, recap ? void 0 : to);
+		const addressing = addressingOf(ctx, recap ? void 0 : to);
 		if (recap && call !== void 0) throw new ToolError("invalid_input", "A recap answers nothing, so it cannot ask a Call", "Narrate the recap on its own, then ask the Call in the next narrate");
 		const npc = voice === void 0 ? void 0 : speaker(ctx, voice);
 		if (!recap) {
@@ -2177,7 +2164,7 @@ var narrationTools = [writeTool({
 		const callId = call === void 0 ? null : openCall(ctx.db, call, {
 			at: ctx.now,
 			openedBy: ctx.stamp.eventId,
-			audience
+			addressing
 		});
 		return {
 			result: callId ? {
@@ -2194,7 +2181,7 @@ var narrationTools = [writeTool({
 			} : void 0,
 			event: {
 				kind: "narration",
-				audience,
+				addressing,
 				summary: npc ? `${npc.name}: ${text}` : text,
 				data: {
 					text,
