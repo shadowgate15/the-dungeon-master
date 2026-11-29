@@ -4,6 +4,7 @@
   import { createSessionsQuery } from '#lib/live/client.ts'
   import CallCard from '#lib/play/CallCard.svelte'
   import CharacterSheet from '#lib/play/CharacterSheet.svelte'
+  import ConsoleMenu from '#lib/play/ConsoleMenu.svelte'
   import FloorComposer from '#lib/play/FloorComposer.svelte'
   import TableStrip from '#lib/play/TableStrip.svelte'
   import Rail from '#lib/play/Rail.svelte'
@@ -29,6 +30,8 @@
   import Alert from '#lib/ui/Alert.svelte'
   import Button from '#lib/ui/Button.svelte'
   import Link from '#lib/ui/Link.svelte'
+  import { onMount } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
 
   let { data } = $props()
 
@@ -120,7 +123,6 @@
   const attached = $derived(sessions.data.includes(data.campaign.id))
 
   // Ending lasts until the DM leaves; the next Session starts with the button live again.
-  let menuOpen = $state(false)
   let ending = $state(false)
   $effect(() => {
     if (!attached) ending = false
@@ -131,6 +133,10 @@
       ending = true
     })
   }
+  // The header and the phone's ⋯ menu share these, so the two never drift apart.
+  const endDisabled = $derived(!attached || archived || ending)
+  const endLabel = $derived(ending ? 'Ending the session…' : 'End Session')
+  const journalHref = $derived(resolve('/campaigns/[id]/journal', { id: data.campaign.id }))
 
   // Below lg one pane shows at a time; always opens on Story, never saved.
   const panes = [
@@ -138,7 +144,14 @@
     ['character', 'Character'],
     ['scene', 'Scene']
   ] as const
-  let pane = $state<(typeof panes)[number][0]>('story')
+  type Pane = (typeof panes)[number][0]
+  let pane = $state<Pane>('story')
+  // The panes are tabs only below lg; at lg and up the console is one grid, with no tab roles.
+  // Hydration keeps the server's attributes, so the width only counts once the page is mounted.
+  const wide = new MediaQuery('min-width: 64rem', false)
+  let mounted = $state(false)
+  onMount(() => (mounted = true))
+  const tabbed = $derived(!mounted || !wide.current)
   // Story-tab markers while another pane is selected: new Timeline entries since Story was last
   // shown, and an open Call this browser answers. Neither ever changes the selected pane.
   let seenEntries = $state(0)
@@ -152,18 +165,16 @@
       !archived &&
       !!timeline.data.call?.parts.some((p) => p.own && !p.answered)
   )
-  const tabLabel = (id: string, label: string) =>
-    id !== 'story'
+  const storyMarker = $derived(callWaiting ? 'call' : unread ? 'unread' : null)
+  const tabLabel = (id: Pane, label: string) =>
+    id !== 'story' || !storyMarker
       ? label
-      : callWaiting
-        ? `${label}, Call waiting`
-        : unread
-          ? `${label}, unread Narration`
-          : label
-  const paneClass = (id: string) => [
-    pane === id ? 'flex' : 'hidden',
-    'min-h-0 flex-1 flex-col lg:contents'
-  ]
+      : `${label}, ${storyMarker === 'call' ? 'Call waiting' : 'new entries'}`
+  const paneAttrs = (id: Pane) => ({
+    id: `pane-${id}`,
+    ...(tabbed ? { role: 'tabpanel', 'aria-labelledby': `pane-tab-${id}` } : {}),
+    class: [pane === id ? 'flex' : 'hidden', 'min-h-0 flex-1 flex-col lg:contents']
+  })
 
   let problem = $state<string | null>(null)
   async function attempt(change: () => Promise<unknown>) {
@@ -188,66 +199,25 @@
     >
     <DmBadge size="sm" {attached} />
     <div class="ml-auto hidden items-center gap-3 lg:flex">
-      <Link href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })} class="text-sm"
-        >Journal and Session history</Link
-      >
+      <Link href={journalHref} class="text-sm">Journal and Session history</Link>
       <Button size="sm" variant="secondary" onclick={() => (seatOpen = true)}
         >Your Characters</Button
       >
       {#if data.isHost}
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={!attached || archived || ending}
-          onclick={end}>{ending ? 'Ending the session…' : 'End Session'}</Button
+        <Button size="sm" variant="secondary" disabled={endDisabled} onclick={end}
+          >{endLabel}</Button
         >
       {/if}
     </div>
-    <div class="relative ml-auto lg:hidden">
-      <button
-        type="button"
-        class="min-h-11 min-w-11 rounded-control border border-control-border bg-raised text-text"
-        aria-label="More"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        onclick={() => (menuOpen = !menuOpen)}>⋯</button
-      >
-      {#if menuOpen}
-        <div
-          role="menu"
-          tabindex="-1"
-          class="absolute right-0 z-20 mt-1 flex w-60 flex-col rounded-control border border-control-border bg-raised py-1 shadow-lg"
-          onkeydown={(e) => e.key === 'Escape' && (menuOpen = false)}
-        >
-          <a
-            role="menuitem"
-            class="flex min-h-11 items-center px-3 text-sm text-text no-underline hover:bg-surface"
-            href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })}
-            >Journal and Session history</a
-          >
-          <button
-            type="button"
-            role="menuitem"
-            class="flex min-h-11 items-center px-3 text-left text-sm hover:bg-surface"
-            onclick={() => {
-              menuOpen = false
-              seatOpen = true
-            }}>Your Characters</button
-          >
-          {#if data.isHost}
-            <button
-              type="button"
-              role="menuitem"
-              class="flex min-h-11 items-center px-3 text-left text-sm hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={!attached || archived || ending}
-              onclick={() => {
-                menuOpen = false
-                end()
-              }}>{ending ? 'Ending the session…' : 'End Session'}</button
-            >
-          {/if}
-        </div>
-      {/if}
+    <div class="ml-auto lg:hidden">
+      <ConsoleMenu
+        {journalHref}
+        isHost={data.isHost}
+        {endDisabled}
+        {endLabel}
+        onseat={() => (seatOpen = true)}
+        onend={end}
+      />
     </div>
   </header>
 
@@ -269,10 +239,10 @@
           pane === id ? 'bg-surface text-primary shadow-sm' : 'text-muted'
         ]}
         onclick={() => (pane = id)}
-        >{label}{#if id === 'story' && callWaiting}<span
+        >{label}{#if id === 'story' && storyMarker === 'call'}<span
             aria-hidden="true"
             class="ml-1 rounded-full bg-primary px-1.5 py-0.5 text-xs text-white">Call waiting</span
-          >{:else if id === 'story' && unread}<span
+          >{:else if id === 'story' && storyMarker === 'unread'}<span
             aria-hidden="true"
             class="ml-1 inline-block size-2 rounded-full bg-primary"
           ></span>{/if}</button
@@ -288,12 +258,7 @@
     aria-label="Play console"
     inert={!seated}
   >
-    <div
-      id="pane-character"
-      role="tabpanel"
-      aria-labelledby="pane-tab-character"
-      class={paneClass('character')}
-    >
+    <div {...paneAttrs('character')}>
       <CharacterSheet
         {sheets}
         acting={viewed ?? acting?.id ?? null}
@@ -307,19 +272,14 @@
       />
     </div>
 
-    <div
-      id="pane-story"
-      role="tabpanel"
-      aria-labelledby="pane-tab-story"
-      class={paneClass('story')}
-    >
+    <div {...paneAttrs('story')}>
       <section aria-label="Story" class="flex min-h-0 flex-1 flex-col gap-2">
         <Timeline
           entries={seated ? timeline.data.entries : []}
           awaitingSince={timeline.data.awaitingSince}
           away={!attached}
         />
-        <div class="flex max-h-[60%] shrink-0 flex-col gap-2 overflow-y-auto lg:contents">
+        <div class="flex max-h-[50%] shrink-0 flex-col gap-2 overflow-y-auto lg:contents">
           {#if seated && timeline.data.call && !archived}
             {@const open = timeline.data.call}
             <CallCard
@@ -371,12 +331,7 @@
       </section>
     </div>
 
-    <div
-      id="pane-scene"
-      role="tabpanel"
-      aria-labelledby="pane-tab-scene"
-      class={paneClass('scene')}
-    >
+    <div {...paneAttrs('scene')}>
       {#if viewer}
         <Rail scene={scene.data} journal={journal.data} {viewer} />
       {/if}
