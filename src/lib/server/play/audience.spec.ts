@@ -1,0 +1,111 @@
+import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
+import { tempDir } from '../../../testing/temp-dir'
+import { testLibrary } from '../../../testing/library'
+import type { CampaignLibrary } from '../campaign/library'
+import { addCharacter, fighterDraft } from '../character/test-characters'
+import type { Database } from '../db/connect'
+import { character } from '../db/schema'
+import { ToolError } from '../tools/contract'
+import { audienceFor, audienceReader, requireAsked, toCall, toNote, toTable } from './audience'
+
+let library: CampaignLibrary
+let db: Database
+let campaignId: string
+let wren: string
+let ash: string
+
+const GUEST = 'guest-browser'
+const STRANGER = 'no-claims-browser'
+
+beforeEach(() => {
+  const tmp = tempDir('audience-module')
+  library = testLibrary({ home: path.join(tmp, 'home') })
+  const folder = path.join(tmp, 'campaigns', 'ember-road')
+  campaignId = library.create({ name: 'Ember Road', folder }).id
+  wren = addCharacter(library, campaignId, fighterDraft('Wren'))
+  ash = addCharacter(library, campaignId, fighterDraft('Ash'))
+  db = library.databaseFor(folder)!
+  // The Host holds Wren; the guest holds Ash.
+  db.update(character).set({ controllingPlayer: GUEST }).where(eq(character.id, ash)).run()
+})
+
+afterEach(() => library.close())
+
+describe('the Audience module', () => {
+  describe('addressing', () => {
+    it('addresses the table to the Party, in join order', () => {
+      expect(audienceFor(db, toTable)).toEqual([wren, ash])
+    })
+
+    it('leaves a departed Character out of the table', () => {
+      db.update(character).set({ status: 'departed' }).where(eq(character.id, wren)).run()
+      expect(audienceFor(db, toTable)).toEqual([ash])
+    })
+
+    it('addresses a passed note to only the Characters named', () => {
+      expect(audienceFor(db, toNote(db, ['char:ash']))).toEqual([ash])
+    })
+
+    it('refuses a passed note to nobody or to a non-Party handle', () => {
+      expect(() => toNote(db, [])).toThrow(ToolError)
+      expect(() => toNote(db, ['npc:nobody'])).toThrow(
+        expect.objectContaining({ code: 'not_in_party' })
+      )
+    })
+
+    it('addresses part of a Call to the Call’s own Audience', () => {
+      expect(audienceFor(db, toCall({ audience: [ash] }))).toEqual([ash])
+    })
+  })
+
+  describe('asking a Character', () => {
+    it('refuses one the addressing leaves out, the same for every context', () => {
+      const note = toNote(db, ['char:ash'])
+      const who = { id: wren, name: 'Wren' }
+      expect(() => requireAsked(db, note, who)).toThrow(
+        expect.objectContaining({ code: 'not_in_audience' })
+      )
+      expect(() => requireAsked(db, toCall({ audience: [ash] }), who)).toThrow(
+        expect.objectContaining({ code: 'not_in_audience' })
+      )
+      expect(() => requireAsked(db, toTable, who)).not.toThrow()
+    })
+  })
+
+  describe('reading as a browser', () => {
+    it('reaches a browser that Claims a Character in the Audience', () => {
+      expect(audienceReader(db, GUEST).reaches([ash])).toBe(true)
+      expect(audienceReader(db, SOLO_PLAYER).reaches([ash])).toBe(false)
+    })
+
+    it('reaches every browser with a Claim from an empty Audience, and none without', () => {
+      expect(audienceReader(db, GUEST).reaches([])).toBe(true)
+      expect(audienceReader(db, SOLO_PLAYER).reaches([])).toBe(true)
+      expect(audienceReader(db, STRANGER).reaches([])).toBe(false)
+      expect(audienceReader(db, STRANGER).reaches([ash])).toBe(false)
+    })
+
+    it('reads a missing summary Audience as empty', () => {
+      expect(audienceReader(db, GUEST).reaches(null)).toBe(true)
+      expect(audienceReader(db, STRANGER).reaches(null)).toBe(false)
+    })
+  })
+
+  describe('the tag', () => {
+    it('names the Characters of an Audience narrower than the Party', () => {
+      const later = Number.MAX_SAFE_INTEGER
+      expect(audienceReader(db, GUEST).tag([ash], later)).toEqual(['Ash'])
+      expect(audienceReader(db, GUEST).tag([wren, ash], later)).toBeUndefined()
+    })
+
+    it('does not narrow an entry for a Character who joined after it was written', () => {
+      const [{ createdAt }] = db.select().from(character).where(eq(character.id, ash)).all()
+      // Written just before Ash was created: Wren alone was the Party.
+      expect(audienceReader(db, GUEST).tag([wren], createdAt - 1)).toBeUndefined()
+      expect(audienceReader(db, GUEST).tag([wren], createdAt)).toEqual(['Wren'])
+    })
+  })
+})

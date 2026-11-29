@@ -2,6 +2,7 @@ import type { z } from 'zod'
 import type { LiveMessage } from '#lib/live/messages.ts'
 import type { Queryable } from '../db/connect'
 import type { Dice } from '../dice'
+import type { Addressing } from '../play/audience'
 
 /**
  * The shared contract every game tool follows: short snake_case names, per-Entity versions on
@@ -96,8 +97,8 @@ export type ToolEvent = {
   summary: string
   data?: Record<string, unknown>
   dmOnly?: boolean
-  /** Who can see it; the Party's Characters when left out (ADR 0008). */
-  audience?: string[]
+  /** What it belongs to, which decides who sees it; the table when left out (ADR 0008). */
+  addressing?: Addressing
 }
 
 /** A tool's output; `skill` names a plugin skill (unprefixed) the DM must load next. */
