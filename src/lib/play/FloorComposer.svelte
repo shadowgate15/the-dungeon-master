@@ -229,10 +229,16 @@
       <span class="mr-auto text-xs text-muted"
         >Enter adds to the tray · Ctrl+Enter sends and closes · Shift+Enter for a new line</span
       >
-      <Button size="sm" variant="secondary" onclick={send} disabled={blocked || !draft.trim()}
-        >Send</Button
+      <Button
+        size="sm"
+        class="min-h-11 lg:min-h-0"
+        variant="secondary"
+        onclick={send}
+        disabled={blocked || !draft.trim()}>Send</Button
       >
-      <Button size="sm" onclick={done} disabled={disabled || awaiting}>Done</Button>
+      <Button size="sm" class="min-h-11 lg:min-h-0" onclick={done} disabled={disabled || awaiting}
+        >Done</Button
+      >
     </div>
   {/if}
 </div>
