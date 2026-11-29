@@ -145,7 +145,9 @@
 
 <svelte:head><title>{data.campaign.name} · Play</title></svelte:head>
 
-<div class="flex flex-col gap-2 p-3 lg:h-[calc(100dvh-3rem)] lg:overflow-hidden">
+<div
+  class="flex flex-col gap-2 pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] lg:h-[calc(100dvh-3rem)] lg:overflow-hidden"
+>
   <header class="flex shrink-0 items-center gap-3">
     <Link href={resolve('/campaigns/[id]', { id: data.campaign.id })} class="text-sm"
       >{data.campaign.name}</Link

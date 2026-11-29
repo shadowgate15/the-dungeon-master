@@ -70,3 +70,31 @@ test('a Player on a phone reads the Narration, then scrolls to the Character she
   const viewport = await page.locator('meta[name="viewport"]').getAttribute('content')
   expect(viewport).not.toMatch(/maximum-scale|user-scalable/)
 })
+
+test('on a phone, the page clears the notch and the controls used every turn are easy to tap', async ({
+  page
+}) => {
+  const { id: campaign, folder } = await createCampaign(page, unique('Phone Tap'))
+  await addFighter(page, campaign, 'Wren')
+  dm = await startFakeDm({ folder, home: E2E_HOME })
+
+  await page.goto(`/campaigns/${campaign}/play`)
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('tabpanel', { name: 'Wren' })).toBeAttached()
+
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute('content')
+  expect(viewport).toContain('viewport-fit=cover')
+
+  const height = async (name: string) =>
+    (await page.getByRole('button', { name, exact: true }).boundingBox())!.height
+  expect(await height('Send')).toBeGreaterThanOrEqual(44)
+  expect(await height('Done')).toBeGreaterThanOrEqual(44)
+
+  await dm.call('narrate', {
+    text: 'A guard blocks the door.',
+    call: { kind: 'question', text: 'What do you do?', choices: ['Fight', 'Talk'] }
+  })
+  const fight = page.getByRole('button', { name: 'Fight', exact: true })
+  await expect(fight).toBeVisible()
+  expect((await fight.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+})
