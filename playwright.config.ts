@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { defineConfig } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test'
 
 const DATABASE_URL = 'e2e.db'
 // The user-level state directory (registry) and the Campaign folders, thrown away each run.
@@ -24,5 +24,16 @@ export default defineConfig({
     }
   },
   use: { baseURL: 'http://localhost:4173', trace: 'on-first-retry' },
-  testMatch: '**/*.e2e.{ts,js}'
+  projects: [
+    {
+      name: 'chromium',
+      testMatch: '**/*.e2e.{ts,js}',
+      testIgnore: '**/*.phone.e2e.{ts,js}'
+    },
+    {
+      name: 'iphone',
+      use: { ...devices['iPhone 15'] },
+      testMatch: '**/*.phone.e2e.{ts,js}'
+    }
+  ]
 })
