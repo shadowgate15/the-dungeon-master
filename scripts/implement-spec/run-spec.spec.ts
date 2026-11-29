@@ -1866,7 +1866,7 @@ describe('runSpec', () => {
 
     it('re-queues tickets left implemented in the order their implementers finished', async () => {
       let mergerFails = true
-      const finishDelay: Record<string, number> = { '1': 100, '2': 50, '3': 0 }
+      const finishDelay: Record<string, number> = { '1': 20, '2': 10, '3': 0 }
       const { ports, claude } = portsFor(
         [ticket(1), ticket(2), ticket(3)],
         async (session, fake) => {
