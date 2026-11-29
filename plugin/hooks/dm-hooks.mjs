@@ -64,7 +64,8 @@ async function runHook(name, input2, env = process.env) {
   if (name === "band") {
     const runtime = readRuntimeFile(userStateDir(env));
     if (!runtime) return void 0;
-    const lines = runtime.mode === "lan" && runtime.joinUrls?.length ? runtime.joinUrls : [`http://localhost:${runtime.port}`];
+    const local = `http://localhost:${runtime.port}`;
+    const lines = runtime.mode === "lan" ? [local, ...runtime.joinUrls ?? []] : [local];
     return { lines };
   }
   if (name === "stop") {
