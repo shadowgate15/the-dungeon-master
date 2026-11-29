@@ -88,8 +88,8 @@ describe('the Audience module', () => {
       expect(audienceReader(db, STRANGER).reaches([ash])).toBe(false)
     })
 
-    it('reads a missing summary Audience as empty', () => {
-      expect(audienceReader(db, GUEST).reaches(null)).toBe(true)
+    it('reads a missing Audience as reaching nobody', () => {
+      expect(audienceReader(db, GUEST).reaches(null)).toBe(false)
       expect(audienceReader(db, STRANGER).reaches(null)).toBe(false)
     })
   })
