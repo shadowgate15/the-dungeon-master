@@ -34,6 +34,7 @@ import {
   type Sequence,
   type StepRolled
 } from '../play/sequences'
+import { toPendingCall } from '../play/audience'
 import { spendTurnResource } from '../play/combat'
 import { concentrate, setConcentration } from '../play/concentration'
 import { createRulesRepository } from '../rules/repository'
@@ -222,7 +223,9 @@ function resolve(
       summary: log
         .map((r) => `${r.characterName} ${r.what}: ${r.total}${r.outcome ? ` (${r.outcome})` : ''}`)
         .join('; '),
-      data: { rolls: log, call: id }
+      data: { rolls: log, call: id },
+      // Dice tied to the pending Call wait on it; without one they are for the table.
+      ...(id && { addressing: toPendingCall(id) })
     }
   }
 }

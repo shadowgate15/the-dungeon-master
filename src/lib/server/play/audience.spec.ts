@@ -1,7 +1,8 @@
 import { SOLO_PLAYER } from '#lib/character/enums.ts'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { tempDir } from '../../../testing/temp-dir'
 import { testLibrary } from '../../../testing/library'
 import type { CampaignLibrary } from '../campaign/library'
@@ -12,12 +13,14 @@ import { ToolError } from '../tools/contract'
 import {
   audienceFor,
   audienceReader,
+  inAudience,
   requireAsked,
   settleCall,
   toCall,
   toNote,
   toPendingCall,
-  toTable
+  toTable,
+  type Addressing
 } from './audience'
 import { cancelPendingCall, openCall, unattachedCalls } from './calls'
 import { logEvent, timeline } from './log'
@@ -45,6 +48,24 @@ beforeEach(() => {
 
 afterEach(() => library.close())
 
+const pendingCall = () =>
+  db
+    .insert(call)
+    .values({
+      campaignId: db.select({ id: campaign.id }).from(campaign).get()!.id,
+      kind: 'roll_sequence',
+      state: 'pending',
+      createdAt: 1
+    })
+    .returning({ id: call.id })
+    .get().id
+/** An open Call addressed to Ash alone. */
+const callToAsh = () => {
+  const id = pendingCall()
+  settleCall(db, id, toNote(db, ['char:ash']), { state: 'open' })
+  return id
+}
+
 describe('the Audience module', () => {
   describe('addressing', () => {
     it('addresses the table to the Party, in join order', () => {
@@ -68,21 +89,32 @@ describe('the Audience module', () => {
     })
 
     it('addresses part of a Call to the Call’s own Audience', () => {
-      expect(audienceFor(db, toCall({ audience: [ash] }))).toEqual([ash])
+      expect(audienceFor(db, toCall(callToAsh()))).toEqual([ash])
+    })
+
+    it('leaves a pending Call, and anything part of it, unsettled until it settles', () => {
+      const id = pendingCall()
+      expect(audienceFor(db, toCall(id))).toBeNull()
+      expect(audienceFor(db, toPendingCall(id))).toBeNull()
     })
   })
 
   describe('asking a Character', () => {
-    it('refuses one the addressing leaves out, the same for every context', () => {
-      const note = toNote(db, ['char:ash'])
+    it('refuses one the Audience leaves out, the same for every context', () => {
       const who = { id: wren, name: 'Wren' }
-      expect(() => requireAsked(db, note, who)).toThrow(
+      expect(() => requireAsked(audienceFor(db, toNote(db, ['char:ash'])), who)).toThrow(
         expect.objectContaining({ code: 'not_in_audience' })
       )
-      expect(() => requireAsked(db, toCall({ audience: [ash] }), who)).toThrow(
+      expect(() => requireAsked(audienceFor(db, toCall(callToAsh())), who)).toThrow(
         expect.objectContaining({ code: 'not_in_audience' })
       )
-      expect(() => requireAsked(db, toTable, who)).not.toThrow()
+      expect(() => requireAsked(audienceFor(db, toTable), who)).not.toThrow()
+    })
+
+    it('counts a Character in an Audience, and nobody in an unsettled one', () => {
+      expect(inAudience([ash], ash)).toBe(true)
+      expect(inAudience([ash], wren)).toBe(false)
+      expect(inAudience(null, ash)).toBe(false)
     })
   })
 
@@ -121,17 +153,6 @@ describe('the Audience module', () => {
   })
 
   describe('unsettled entries', () => {
-    const pendingCall = () =>
-      db
-        .insert(call)
-        .values({
-          campaignId: db.select({ id: campaign.id }).from(campaign).get()!.id,
-          kind: 'roll_sequence',
-          state: 'pending',
-          createdAt: 1
-        })
-        .returning({ id: call.id })
-        .get().id
     const dice = (id: string) =>
       logEvent(
         db,
@@ -148,8 +169,7 @@ describe('the Audience module', () => {
     it('reaches no browser, however its placeholder reads', () => {
       const id = dice(pendingCall())
       const row = db.select().from(event).where(eq(event.id, id)).get()!
-      expect(audienceReader(db, GUEST).reaches(row.audience, row.audienceCall)).toBe(false)
-      expect(audienceReader(db, GUEST).reaches([], 'c1')).toBe(false)
+      expect(audienceReader(db, GUEST).reaches(row.audience)).toBe(false)
     })
 
     it('settles once, to the Audience given, and refuses a second attempt', () => {
@@ -218,7 +238,52 @@ describe('the Audience module', () => {
     })
 
     it('keeps an empty Audience distinct: it still reaches every browser with a Claim', () => {
-      expect(audienceReader(db, GUEST).reaches([], null)).toBe(true)
+      expect(audienceReader(db, GUEST).reaches([])).toBe(true)
+    })
+  })
+  describe('a Campaign that predates the unsettled Audience migration', () => {
+    /** Runs the migration under test, the way a Campaign's database gets it on open. */
+    const migrate = () => {
+      const file = readFileSync('drizzle/0024_pending_audience.sql', 'utf8')
+      for (const statement of file.split('--> statement-breakpoint')) db.run(sql.raw(statement))
+    }
+    const roll = (what: string) => ({
+      characterName: 'Grik',
+      what,
+      dice: [12],
+      modifier: 0,
+      total: 12,
+      outcome: 'success'
+    })
+    const rolled = (what: string, addressing: Addressing) =>
+      logEvent(
+        db,
+        { tool: 'attack', kind: 'rolls', summary: what, data: { rolls: [roll(what)] }, addressing },
+        { at: 1 }
+      )
+    const seen = (browser: string) =>
+      timeline(db, browser).entries.flatMap((e) => (e.type === 'roll' ? [e.what] : []))
+
+    it('keeps stored Audiences and leaves pending dice unsettled until their Call settles', () => {
+      const pending = pendingCall()
+      rolled('Whisper', toNote(db, ['char:ash']))
+      rolled('Waiting', toPendingCall(pending))
+      // Before the migration, a pending Call and its dice held the '[]' placeholder.
+      db.run(
+        sql`UPDATE ${call} SET ${sql.identifier('audience')} = '[]' WHERE ${call.id} = ${pending}`
+      )
+      db.run(
+        sql`UPDATE ${event} SET ${sql.identifier('audience')} = '[]' WHERE ${event.audienceCall} = ${pending}`
+      )
+
+      migrate()
+
+      expect(seen(GUEST)).toEqual(['Whisper'])
+      expect(seen(SOLO_PLAYER)).toEqual([])
+      expect(audienceFor(db, toCall(pending))).toBeNull()
+      cancelPendingCall(db, pending, 2)
+      expect(seen(GUEST)).toEqual(['Whisper', 'Waiting'])
+      expect(seen(SOLO_PLAYER)).toEqual(['Waiting'])
     })
   })
 })

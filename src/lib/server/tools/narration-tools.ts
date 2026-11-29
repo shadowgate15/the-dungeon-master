@@ -4,7 +4,7 @@ import type { Database } from '../db/connect'
 import { entity } from '../db/schema'
 import { believedName } from '../knowledge/player-names'
 import { callInput, callResultEvent, createCalls, openCall } from '../play/calls'
-import { toNote, toTable } from '../play/audience'
+import { toNote } from '../play/audience'
 import { setAwaitingNarration } from '../play/log'
 import { indexNarration } from '../play/sessions'
 import { playerLabels } from '../play/labels'
@@ -18,10 +18,6 @@ function speaker({ db }: ToolContext, handle: string) {
   }
   return found
 }
-
-/** What a Narration is addressed to: the table, or a passed note to the `to` Characters. */
-const addressingOf = (ctx: ToolContext, to: string[] | undefined) =>
-  to === undefined ? toTable : toNote(ctx.db, to)
 
 /** Telling the Players what happens. */
 export const narrationTools = [
@@ -55,7 +51,7 @@ export const narrationTools = [
     }),
     activity: null,
     run: (ctx, { text, voice, voice_label, call, recap = false, to }) => {
-      const addressing = addressingOf(ctx, recap ? undefined : to)
+      const addressing = toNote(ctx.db, recap ? undefined : to)
       if (recap && call !== undefined) {
         throw new ToolError(
           'invalid_input',

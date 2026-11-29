@@ -6,7 +6,14 @@ import type { RollOutcome, Timeline, TimelineEntry } from '#lib/play/timeline.ts
 import type { Queryable } from '../db/connect'
 import type { Stamp } from '../tools/contract'
 import { activityLine, campaign, character, event, session } from '../db/schema'
-import { audienceFor, audienceReader, awaitedCall, toTable, type Addressing } from './audience'
+import {
+  audienceFor,
+  audienceReader,
+  awaitedCall,
+  toTable,
+  type Addressing,
+  type SettlingAddressing
+} from './audience'
 import { openCallView } from './calls'
 import { currentMinute } from './scene'
 
@@ -73,6 +80,7 @@ export function logEvent(
   entry: NewEvent,
   { stamp = currentStamp(db), at, id = nextEventId(db) }: { stamp?: Stamp; at: number; id?: number }
 ): number {
+  const addressing = entry.addressing ?? toTable
   db.insert(event)
     .values({
       id,
@@ -83,26 +91,30 @@ export function logEvent(
       summary: entry.summary,
       data: entry.data ?? null,
       dmOnly: entry.dmOnly ?? false,
-      audience: audienceFor(db, entry.addressing ?? toTable),
-      audienceCall: awaitedCall(entry.addressing ?? toTable),
+      audience: audienceFor(db, addressing),
+      audienceCall: awaitedCall(addressing),
       createdAt: at
     })
     .run()
   return id
 }
 
-/** Writes a Player-safe DM activity line after the Event `afterEvent` (the latest one by default). */
+/**
+ * Writes a Player-safe DM activity line after the Event `afterEvent` (the latest one by default),
+ * to the table unless `addressing` says otherwise.
+ */
 export function logActivity(
   db: Queryable,
   text: string,
-  { at, afterEvent = nextEventId(db) - 1 }: { at: number; afterEvent?: number }
+  { at, afterEvent = nextEventId(db) - 1 }: { at: number; afterEvent?: number },
+  addressing: SettlingAddressing = toTable
 ) {
   db.insert(activityLine)
     .values({
       text,
       afterEvent,
       sessionId: currentStamp(db).sessionId,
-      audience: audienceFor(db, toTable),
+      audience: audienceFor(db, addressing),
       createdAt: at
     })
     .run()
@@ -272,7 +284,7 @@ export function timeline(db: Queryable, browser: string): Timeline {
   }
   for (const e of db.select().from(event).orderBy(asc(event.id)).all()) {
     flushUntil(e.id)
-    if (!audience.reaches(e.audience, e.audienceCall)) continue
+    if (!audience.reaches(e.audience)) continue
     const tag = audience.tag(e.audience, e.createdAt)
     for (const entry of entriesFor(e, shown, browser))
       entries.push(tag ? { ...entry, audience: tag } : entry)

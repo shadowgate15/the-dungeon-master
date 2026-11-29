@@ -16,21 +16,21 @@ export type Addressing =
   | { to: 'table' }
   /** A passed note to some Characters (ids), replacing the default outright. */
   | { to: 'note'; characters: readonly string[] }
-  /** Part of a Call: it takes the Audience the Call already has. */
-  | { to: 'call'; audience: readonly string[] }
+  /** Part of a Call (by id): it takes the Audience the Call already has. */
+  | { to: 'call'; call: string }
   /**
    * Dice tied to a pending Call (by id): unsettled, read by no browser, until the Call is attached,
    * cancelled or dropped and `settleCall` gives them an Audience.
    */
   | { to: 'pending'; call: string }
 
-export const toTable: Addressing = { to: 'table' }
+/** An addressing that settles an Audience now, as a pending Call is attached, cancelled or dropped. */
+export type SettlingAddressing = Extract<Addressing, { to: 'table' | 'note' }>
 
-/** Part of `call`, which carries the Audience it was addressed with. */
-export const toCall = (call: { audience: readonly string[] }): Addressing => ({
-  to: 'call',
-  audience: call.audience
-})
+export const toTable = { to: 'table' } as const satisfies Addressing
+
+/** Part of the Call `id`, which carries the Audience it was addressed with. */
+export const toCall = (id: string): Addressing => ({ to: 'call', call: id })
 
 /** Tied to the pending Call `id`, whose settling decides who reads it. */
 export const toPendingCall = (id: string): Addressing => ({ to: 'pending', call: id })
@@ -40,28 +40,11 @@ export const awaitedCall = (addressing: Addressing): string | null =>
   addressing.to === 'pending' ? addressing.call : null
 
 /**
- * How a tool's Event is addressed when it leaves no `addressing` of its own: dice tied to a Call
- * that is still pending follow that Call; anything else is for the table.
+ * A passed note to the Characters `handles` names; the table when there are no `handles`. An empty
+ * list or a handle that is not a Party Character is refused.
  */
-export function followPending(
-  db: Queryable,
-  logged: { kind: string; data?: Record<string, unknown> }
-): Addressing {
-  const id = logged.data?.call
-  if (logged.kind !== 'rolls' || typeof id !== 'string') return toTable
-  const pending = db
-    .select({ id: call.id })
-    .from(call)
-    .where(and(eq(call.id, id), eq(call.state, 'pending')))
-    .get()
-  return pending ? toPendingCall(id) : toTable
-}
-
-/**
- * A passed note to the Characters `handles` names. An empty list or a handle that is not a Party
- * Character is refused.
- */
-export function toNote(db: Queryable, handles: readonly string[]): Addressing {
+export function toNote(db: Queryable, handles: readonly string[] | undefined): SettlingAddressing {
+  if (handles === undefined) return toTable
   if (handles.length === 0) {
     throw new ToolError(
       'invalid_input',
@@ -84,12 +67,24 @@ export function toNote(db: Queryable, handles: readonly string[]): Addressing {
   return { to: 'note', characters: [...new Set(ids)] }
 }
 
-/** The Characters an entry addressed this way is written to. */
-export function audienceFor(db: Queryable, addressing: Addressing): string[] {
+/**
+ * The Characters an entry addressed this way is written to, or null while it is unsettled (tied
+ * to, or part of, a Call that is still pending). Null is distinct from the empty list.
+ */
+export function audienceFor(db: Queryable, addressing: SettlingAddressing): string[]
+export function audienceFor(db: Queryable, addressing: Addressing): string[] | null
+export function audienceFor(db: Queryable, addressing: Addressing): string[] | null {
   if (addressing.to === 'note') return [...addressing.characters]
-  if (addressing.to === 'call') return [...addressing.audience]
-  // Unsettled: the placeholder is never read while the entry waits on its Call.
-  if (addressing.to === 'pending') return []
+  if (addressing.to === 'pending') return null
+  if (addressing.to === 'call') {
+    const found = db
+      .select({ audience: call.audience })
+      .from(call)
+      .where(eq(call.id, addressing.call))
+      .get()
+    if (!found) throw new Error(`No Call has the id ${addressing.call}`)
+    return found.audience
+  }
   // The Party now: every Character that has not departed, in join order. A departed Character
   // who Rejoins never hears what was said meanwhile.
   return db
@@ -101,13 +96,16 @@ export function audienceFor(db: Queryable, addressing: Addressing): string[] {
     .map((c) => c.id)
 }
 
-/** Refuses a Call that asks a Character its addressing leaves out. */
+/** Whether `characterId` is in an Audience; nobody is in an unsettled (null) one. */
+export const inAudience = (audience: readonly string[] | null, characterId: string): boolean =>
+  audience !== null && audience.includes(characterId)
+
+/** Refuses a Call that asks a Character the Audience leaves out. */
 export function requireAsked(
-  db: Queryable,
-  addressing: Addressing,
+  audience: readonly string[] | null,
   who: { id: string; name: string }
 ) {
-  if (audienceFor(db, addressing).includes(who.id)) return
+  if (inAudience(audience, who.id)) return
   throw new ToolError(
     'not_in_audience',
     `${who.name} is not in this Narration's Audience, so it cannot ask them for a roll`,
@@ -124,7 +122,7 @@ export function requireAsked(
 export function settleCall(
   db: Queryable,
   id: string,
-  addressing: Addressing,
+  addressing: SettlingAddressing,
   changes: Partial<typeof call.$inferInsert>
 ): boolean {
   const audience = audienceFor(db, addressing)
@@ -144,10 +142,9 @@ export type AudienceReader = {
   /**
    * Whether an Audience reaches at least one of the browser's Claimed Characters. An empty
    * Audience was written before the Party had any Character, so it reaches every browser with a
-   * Claim; a missing (unsettled) Audience reaches nobody, and neither does an entry still awaiting
-   * its pending Call (`awaitingCall`). A browser with no Claim sees nothing.
+   * Claim; an unsettled (null) Audience reaches nobody. A browser with no Claim sees nothing.
    */
-  reaches(audience: readonly string[] | null, awaitingCall?: string | null): boolean
+  reaches(audience: readonly string[] | null): audience is readonly string[]
   /**
    * The names of an Audience narrower than the Party it was written to, for the "🔒 to" tag;
    * undefined otherwise. The Party then is every Character created by `at`, so a Character who
@@ -171,8 +168,7 @@ export function audienceReader(db: Queryable, browser: string): AudienceReader {
     .orderBy(sql`rowid`)
     .all()
   return {
-    reaches: (audience, awaitingCall = null) =>
-      awaitingCall === null &&
+    reaches: (audience): audience is readonly string[] =>
       claimed.size > 0 &&
       audience !== null &&
       (audience.length === 0 || audience.some((id) => claimed.has(id))),

@@ -169,6 +169,13 @@
       "when": 1795916867024,
       "tag": "0023_event_audience_call",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1795921713110,
+      "tag": "0024_pending_audience",
+      "breakpoints": true
     }
   ]
 }

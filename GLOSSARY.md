@@ -195,6 +195,14 @@ _Avoid_: Reply, response, output, message
 The Characters a Narration, Declaration, Call, Session summary or other entry of play reaches. By default it is the Party when the entry is written, and it never changes afterwards. A Narration the DM narrows to some Characters is a passed note. A Player sees an entry when its Audience includes a Character they have Claimed.
 _Avoid_: Recipients, viewers, visibility, channel
 
+**Addressing**:
+What an entry of play belongs to, which decides its Audience: the table (the Party now), a passed note, a Call (taking the Call's Audience), or a pending Call (unsettled until it settles). Writers say how an entry is addressed and never compute an Audience themselves.
+_Avoid_: Target, recipients
+
+**Settle**:
+The single moment an entry's Audience is fixed. Most entries settle as they are written. A pending Call and the dice tied to it settle when the Call is attached (to the Narration's Audience) or cancelled or dropped (to the Party then); until then they reach no one.
+_Avoid_: Resolve, finalize
+
 **Passed note**:
 A Narration the DM narrows to some of the Party's Characters. Only the Players who Claim one of them see it, and their Timeline tags it with the names it went to. A Call it raises asks only those Characters.
 _Avoid_: Whisper, private message, direct message

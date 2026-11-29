@@ -232,7 +232,7 @@ function revealsOutsideAudience({ db }: ToolContext): LintFinding[] {
       .all()
       .filter((n) => n.at >= start && n.at < end)
     if (!narrations.length) continue
-    const reached = new Set(narrations.flatMap((n) => n.audience))
+    const reached = new Set(narrations.flatMap((n) => n.audience ?? []))
     const ids = Array.isArray(reveal.data?.beliefs) ? (reveal.data.beliefs as number[]) : []
     if (!ids.length) continue
     const rows = db

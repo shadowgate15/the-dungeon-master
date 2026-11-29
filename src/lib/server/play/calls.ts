@@ -29,11 +29,12 @@ import { applyDeathSave, rollsDeathSaves } from './death'
 import {
   audienceFor,
   audienceReader,
+  inAudience,
   settleCall,
   requireAsked,
   toCall,
   toTable,
-  type Addressing
+  type SettlingAddressing
 } from './audience'
 import { logEvent, setAwaitingNarration } from './log'
 import { characterRefs, inScene, inSceneCharacters, scenePlace } from './scene'
@@ -172,7 +173,7 @@ export function openCall(
     at,
     openedBy,
     addressing = toTable
-  }: { at: number; openedBy: number | null; addressing?: Addressing }
+  }: { at: number; openedBy: number | null; addressing?: SettlingAddressing }
 ): string {
   if (openCallRow(db)) {
     throw new ToolError(
@@ -181,8 +182,8 @@ export function openCall(
       'Wait for its call_result, or narrate without a call'
     )
   }
-  const audience = audienceFor(db, addressing)
   if (typeof input === 'string') return attachPending(db, input, openedBy, addressing)
+  const audience = audienceFor(db, addressing)
   const id = db
     .insert(call)
     .values({
@@ -207,7 +208,7 @@ export function openCall(
       : (Array.isArray(input) ? input : [input]).flatMap((check) =>
           [check.character].flat().map((ref) => {
             const who = findCharacter(db, ref)
-            requireAsked(db, addressing, who)
+            requireAsked(audience, who)
             if (!inScene(scene, who)) {
               throw new ToolError(
                 'not_in_scene',
@@ -242,7 +243,7 @@ function attachPending(
   db: Queryable,
   id: string,
   openedBy: number | null,
-  addressing: Addressing
+  addressing: SettlingAddressing
 ): string {
   const asked = db
     .select({ id: character.id, name: character.name })
@@ -250,7 +251,8 @@ function attachPending(
     .innerJoin(character, eq(character.id, callPart.characterId))
     .where(eq(callPart.callId, id))
     .all()
-  for (const who of asked) requireAsked(db, addressing, who)
+  const audience = audienceFor(db, addressing)
+  for (const who of asked) requireAsked(audience, who)
   if (!settleCall(db, id, addressing, { state: 'open', openedBy })) {
     throw new ToolError(
       'unknown_call',
@@ -298,6 +300,8 @@ export function createPendingCall(
       text: prompt?.text ?? null,
       choices: prompt?.choices ?? [],
       state: 'pending',
+      // Unsettled until it is attached, cancelled or dropped.
+      audience: null,
       createdAt: at
     })
     .returning({ id: call.id })
@@ -342,6 +346,8 @@ export function createHitDiceCall(db: Queryable, parts: HitDicePart[], at: numbe
       kind: 'hit_dice',
       state: 'pending',
       text: 'How many Hit Dice do you spend?',
+      // Unsettled until it is attached, cancelled or dropped.
+      audience: null,
       createdAt: at
     })
     .returning({ id: call.id })
@@ -422,11 +428,11 @@ export function cancelPendingCall(db: Queryable, id: string, at: number) {
  * The browsers a Call with this Audience can ask: each Claims a Character in the Scene that the
  * Audience reaches.
  */
-function askable(db: Queryable, audience: readonly string[]): string[] {
+function askable(db: Queryable, audience: readonly string[] | null): string[] {
   return [
     ...new Set(
       inSceneCharacters(db)
-        .filter((c) => audience.includes(c.id))
+        .filter((c) => inAudience(audience, c.id))
         .map((c) => c.controllingPlayer)
         .filter((p) => p !== null)
     )
@@ -665,7 +671,12 @@ export function createCalls(db: Database, now: () => number = Date.now) {
         .run()
       logEvent(
         db,
-        { tool: 'call', ...event, data: { call: callId, ...event.data }, addressing: toCall(open) },
+        {
+          tool: 'call',
+          ...event,
+          data: { call: callId, ...event.data },
+          addressing: toCall(open.id)
+        },
         { at }
       )
 
@@ -693,7 +704,7 @@ export function createCalls(db: Database, now: () => number = Date.now) {
           summary: callResultEvent(result, playerLabels(db)).content,
           data: { call: callId },
           dmOnly: true,
-          addressing: toCall(open)
+          addressing: toCall(open.id)
         },
         { at }
       )

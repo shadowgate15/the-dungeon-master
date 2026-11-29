@@ -9,6 +9,7 @@ import {
   startCombat,
   type Joined
 } from '../play/combat'
+import { toPendingCall } from '../play/audience'
 import { deathSaveCall } from '../play/death'
 import { writeTool, type ToolEvent } from './contract'
 
@@ -52,7 +53,9 @@ function joinedEvent(kind: string, summary: string, joined: Joined): ToolEvent {
   return {
     kind: 'rolls',
     summary: `${summary}: ${joined.rolls.map((r) => `${r.characterName} initiative ${r.total}`).join('; ')}`,
-    data: { rolls: joined.rolls, call: joined.pendingCall }
+    data: { rolls: joined.rolls, call: joined.pendingCall },
+    // The Party's initiative dice wait on its pending Call; without one they are for the table.
+    ...(joined.pendingCall && { addressing: toPendingCall(joined.pendingCall) })
   }
 }
 
