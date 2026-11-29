@@ -70,3 +70,47 @@ test('a Player on a phone reads the Narration, then scrolls to the Character she
   const viewport = await page.locator('meta[name="viewport"]').getAttribute('content')
   expect(viewport).not.toMatch(/maximum-scale|user-scalable/)
 })
+
+test('a Player on a phone Claims a Character from a TakeASeat dialog that fits the viewport', async ({
+  page
+}) => {
+  const { id: campaign, folder } = await createCampaign(page, unique('Phone Seat'))
+  const names = Array.from({ length: 14 }, (_, i) => `Fighter ${String.fromCharCode(65 + i)}`)
+  for (const name of names) await addFighter(page, campaign, name)
+  // Every Host Claim lapses, so this browser arrives holding nothing.
+  const claims = (await (await page.request.get(`/api/campaigns/${campaign}/claims`)).json()) as {
+    id: string
+  }[]
+  for (const claim of claims) {
+    await page.request.delete(`/api/campaigns/${campaign}/claims/${claim.id}`, {
+      headers: { 'content-type': 'application/json' }
+    })
+  }
+  dm = await startFakeDm({ folder, home: E2E_HOME })
+
+  await page.goto(`/campaigns/${campaign}/play`)
+  await page.waitForLoadState('networkidle')
+  const seat = page.getByRole('dialog', { name: 'Take a seat' })
+  await expect(seat).toBeVisible()
+
+  // The box is fully inside the viewport, and its rows scroll inside it.
+  const box = (await seat.boundingBox())!
+  const view = page.viewportSize()!
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.y + box.height).toBeLessThanOrEqual(view.height)
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width)
+  const scrolls = await seat.evaluate((el) => el.scrollHeight > el.clientHeight)
+  expect(scrolls).toBe(true)
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe(
+    'visible'
+  )
+
+  dm.script({ on: 'claims' })
+  const last = seat.getByRole('button', { name: 'Claim' }).last()
+  await last.scrollIntoViewIfNeeded()
+  await last.click()
+  await seat.getByRole('button', { name: 'Sit down' }).click()
+  await expect(seat).toBeHidden()
+  await expect(page.getByRole('main', { name: 'Play console' })).not.toHaveAttribute('inert')
+})
