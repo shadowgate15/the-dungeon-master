@@ -4,8 +4,8 @@ import type { Database } from '../db/connect'
 import { entity } from '../db/schema'
 import { believedName } from '../knowledge/player-names'
 import { callInput, callResultEvent, createCalls, openCall } from '../play/calls'
-import { characterRefs } from '../knowledge/holders'
-import { partyAudience, setAwaitingNarration } from '../play/log'
+import { toNote, toTable } from '../play/audience'
+import { setAwaitingNarration } from '../play/log'
 import { indexNarration } from '../play/sessions'
 import { playerLabels } from '../play/labels'
 import { ToolError, writeTool, type ToolContext } from './contract'
@@ -19,33 +19,9 @@ function speaker({ db }: ToolContext, handle: string) {
   return found
 }
 
-/**
- * The Audience of a Narration: the Party's Characters, or only those `to` names (a passed note).
- * An empty list or a handle that is not a Party Character is refused (ADR 0008).
- */
-function audienceOf(ctx: ToolContext, to: string[] | undefined): string[] {
-  if (to === undefined) return partyAudience(ctx.db)
-  if (to.length === 0) {
-    throw new ToolError(
-      'invalid_input',
-      '`to` names nobody, so no Character would read it',
-      'Name at least one Party Character, or leave `to` out to narrate to the whole Party'
-    )
-  }
-  const party = characterRefs(ctx.db)
-  const ids = to.map((handle) => {
-    const found = party.find((c) => c.handle === handle)
-    if (!found) {
-      throw new ToolError(
-        'not_in_party',
-        `${handle} is not a Party Character`,
-        'Pass Party Character handles (char:<name>) in `to`'
-      )
-    }
-    return found.row.id
-  })
-  return [...new Set(ids)]
-}
+/** What a Narration is addressed to: the table, or a passed note to the `to` Characters. */
+const addressingOf = (ctx: ToolContext, to: string[] | undefined) =>
+  to === undefined ? toTable : toNote(ctx.db, to)
 
 /** Telling the Players what happens. */
 export const narrationTools = [
@@ -79,7 +55,7 @@ export const narrationTools = [
     }),
     activity: null,
     run: (ctx, { text, voice, voice_label, call, recap = false, to }) => {
-      const audience = audienceOf(ctx, recap ? undefined : to)
+      const addressing = addressingOf(ctx, recap ? undefined : to)
       if (recap && call !== undefined) {
         throw new ToolError(
           'invalid_input',
@@ -95,7 +71,7 @@ export const narrationTools = [
       const callId =
         call === undefined
           ? null
-          : openCall(ctx.db, call, { at: ctx.now, openedBy: ctx.stamp.eventId, audience })
+          : openCall(ctx.db, call, { at: ctx.now, openedBy: ctx.stamp.eventId, addressing })
       return {
         result: callId
           ? { narrated: true, call: callId, next: 'End your turn: the Players answer the Call' }
@@ -118,7 +94,7 @@ export const narrationTools = [
           : undefined,
         event: {
           kind: 'narration',
-          audience,
+          addressing,
           summary: npc ? `${npc.name}: ${text}` : text,
           data: {
             text,
