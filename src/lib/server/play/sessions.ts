@@ -3,7 +3,8 @@ import type { SessionHistory } from '#lib/play/sessions.ts'
 import type { Queryable } from '../db/connect'
 import { event, session } from '../db/schema'
 import { ToolError } from '../tools/contract'
-import { claimedBy, currentSession, hasNarration, lapseClaims, partyAudience, reaches } from './log'
+import { audienceFor, audienceReader, toTable } from './audience'
+import { currentSession, hasNarration, lapseClaims } from './log'
 
 type SessionRow = typeof session.$inferSelect
 
@@ -67,7 +68,7 @@ export function closeSession(
     .set({
       closedAt: at,
       summary: written ? summary : null,
-      summaryAudience: written ? partyAudience(db) : null,
+      summaryAudience: written ? audienceFor(db, toTable) : null,
       threads: written ? threads : null
     })
     .where(eq(session.id, target.id))
@@ -136,7 +137,7 @@ export function sessionsView(db: Queryable, last?: number) {
  * summaries, which are Player-safe, so it cannot leak.
  */
 export function sessionHistory(db: Queryable, browser: string): SessionHistory {
-  const claimed = new Set(claimedBy(db, browser))
+  const audience = audienceReader(db, browser)
   return {
     sessions: db
       .select()
@@ -144,7 +145,7 @@ export function sessionHistory(db: Queryable, browser: string): SessionHistory {
       .where(and(isNotNull(session.closedAt), isNotNull(session.summary)))
       .orderBy(desc(session.number))
       .all()
-      .filter((s) => reaches(s.summaryAudience ?? [], claimed))
+      .filter((s) => audience.reaches(s.summaryAudience))
       .map((s) => ({
         number: s.number,
         startedAt: s.startedAt,

@@ -26,7 +26,17 @@ import type { Dice } from '../dice'
 import { ToolError } from '../tools/contract'
 import { orderText, recordInitiative, spendTurnResource } from './combat'
 import { applyDeathSave, rollsDeathSaves } from './death'
-import { claimedBy, logEvent, partyAudience, reaches, setAwaitingNarration } from './log'
+import {
+  audienceFor,
+  audienceReader,
+  inAudience,
+  settleCall,
+  requireAsked,
+  toCall,
+  toTable,
+  type SettlingAddressing
+} from './audience'
+import { logEvent, setAwaitingNarration } from './log'
 import { characterRefs, inScene, inSceneCharacters, scenePlace } from './scene'
 import { nextStep, rollStep, sequenceText } from './sequences'
 
@@ -152,16 +162,6 @@ function labelOf(
   return null
 }
 
-/** Refuses a Call that asks a Character its Narration's Audience leaves out (ADR 0008). */
-function requireInAudience(who: { id: string; name: string }, audience: string[]) {
-  if (audience.includes(who.id)) return
-  throw new ToolError(
-    'not_in_audience',
-    `${who.name} is not in this Narration's Audience, so it cannot ask them for a roll`,
-    'Add them to `to`, or narrate without `to`, or call on a Character the Narration reaches'
-  )
-}
-
 /**
  * Opens a Call in the Narration's transaction. A Call ends the turn; only one is open at a time.
  * Returns its id.
@@ -172,8 +172,8 @@ export function openCall(
   {
     at,
     openedBy,
-    audience = partyAudience(db)
-  }: { at: number; openedBy: number | null; audience?: string[] }
+    addressing = toTable
+  }: { at: number; openedBy: number | null; addressing?: SettlingAddressing }
 ): string {
   if (openCallRow(db)) {
     throw new ToolError(
@@ -182,7 +182,8 @@ export function openCall(
       'Wait for its call_result, or narrate without a call'
     )
   }
-  if (typeof input === 'string') return attachPending(db, input, openedBy, audience)
+  if (typeof input === 'string') return attachPending(db, input, openedBy, addressing)
+  const audience = audienceFor(db, addressing)
   const id = db
     .insert(call)
     .values({
@@ -207,7 +208,7 @@ export function openCall(
       : (Array.isArray(input) ? input : [input]).flatMap((check) =>
           [check.character].flat().map((ref) => {
             const who = findCharacter(db, ref)
-            requireInAudience(who, audience)
+            requireAsked(audience, who)
             if (!inScene(scene, who)) {
               throw new ToolError(
                 'not_in_scene',
@@ -242,7 +243,7 @@ function attachPending(
   db: Queryable,
   id: string,
   openedBy: number | null,
-  audience: string[]
+  addressing: SettlingAddressing
 ): string {
   const asked = db
     .select({ id: character.id, name: character.name })
@@ -250,21 +251,16 @@ function attachPending(
     .innerJoin(character, eq(character.id, callPart.characterId))
     .where(eq(callPart.callId, id))
     .all()
-  for (const who of asked) requireInAudience(who, audience)
-  const attached = db
-    .update(call)
-    .set({ state: 'open', openedBy, audience })
-    .where(and(eq(call.id, id), eq(call.state, 'pending')))
-    .returning({ id: call.id })
-    .get()
-  if (!attached) {
+  const audience = audienceFor(db, addressing)
+  for (const who of asked) requireAsked(audience, who)
+  if (!settleCall(db, id, addressing, { state: 'open', openedBy })) {
     throw new ToolError(
       'unknown_call',
       `No pending Call has the id ${id}`,
       'Attach a pending Call id an action tool returned, or pass the Call inline'
     )
   }
-  return attached.id
+  return id
 }
 
 /**
@@ -304,7 +300,8 @@ export function createPendingCall(
       text: prompt?.text ?? null,
       choices: prompt?.choices ?? [],
       state: 'pending',
-      audience: partyAudience(db),
+      // Unsettled until it is attached, cancelled or dropped.
+      audience: null,
       createdAt: at
     })
     .returning({ id: call.id })
@@ -349,7 +346,8 @@ export function createHitDiceCall(db: Queryable, parts: HitDicePart[], at: numbe
       kind: 'hit_dice',
       state: 'pending',
       text: 'How many Hit Dice do you spend?',
-      audience: partyAudience(db),
+      // Unsettled until it is attached, cancelled or dropped.
+      audience: null,
       createdAt: at
     })
     .returning({ id: call.id })
@@ -416,13 +414,8 @@ function waitingLine(db: Queryable): string[] {
 
 /** Drops a pending Call the DM won't attach; refused for any other Call. */
 export function cancelPendingCall(db: Queryable, id: string, at: number) {
-  const cancelled = db
-    .update(call)
-    .set({ state: 'cancelled', closedAt: at })
-    .where(and(eq(call.id, id), eq(call.state, 'pending')))
-    .returning({ id: call.id })
-    .get()
-  if (!cancelled) {
+  // Dice waiting on it reach the Party as it is now.
+  if (!settleCall(db, id, toTable, { state: 'cancelled', closedAt: at })) {
     throw new ToolError(
       'unknown_call',
       `No pending Call has the id ${id}`,
@@ -435,11 +428,11 @@ export function cancelPendingCall(db: Queryable, id: string, at: number) {
  * The browsers a Call with this Audience can ask: each Claims a Character in the Scene that the
  * Audience reaches.
  */
-function askable(db: Queryable, audience: readonly string[]): string[] {
+function askable(db: Queryable, audience: readonly string[] | null): string[] {
   return [
     ...new Set(
       inSceneCharacters(db)
-        .filter((c) => audience.includes(c.id))
+        .filter((c) => inAudience(audience, c.id))
         .map((c) => c.controllingPlayer)
         .filter((p) => p !== null)
     )
@@ -453,7 +446,7 @@ function askable(db: Queryable, audience: readonly string[]): string[] {
 export function openCallView(db: Queryable, browser: string): OpenCall | null {
   const open = openCallRow(db)
   if (!open) return null
-  if (!reaches(open.audience, new Set(claimedBy(db, browser)))) return null
+  if (!audienceReader(db, browser).reaches(open.audience)) return null
   const parts = db
     .select({
       part: callPart,
@@ -678,7 +671,12 @@ export function createCalls(db: Database, now: () => number = Date.now) {
         .run()
       logEvent(
         db,
-        { tool: 'call', ...event, data: { call: callId, ...event.data }, audience: open.audience },
+        {
+          tool: 'call',
+          ...event,
+          data: { call: callId, ...event.data },
+          addressing: toCall(open.id)
+        },
         { at }
       )
 
@@ -706,7 +704,7 @@ export function createCalls(db: Database, now: () => number = Date.now) {
           summary: callResultEvent(result, playerLabels(db)).content,
           data: { call: callId },
           dmOnly: true,
-          audience: open.audience
+          addressing: toCall(open.id)
         },
         { at }
       )

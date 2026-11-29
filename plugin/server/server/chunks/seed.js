@@ -4871,10 +4871,18 @@ var event = sqliteTable("event", {
 	/** DM-only events (Arc and Beat changes) never reach the Player. */
 	dmOnly: integer("dm_only", { mode: "boolean" }).notNull().default(false),
 	/**
-	* The Characters who can see it: a list of Character ids written once and never recomputed
-	* (ADR 0008). The default is the Party's Characters when it was written.
+	* The Characters who can see it: a list of Character ids set once, when settled, and never
+	* recomputed (ADR 0008). Most entries settle as they are written, the default being the Party's
+	* Characters then. Null while unsettled: dice tied to a pending Call reach no one until the
+	* Call is attached (its Narration's Audience) or cancelled or dropped (the Party at that moment).
+	* An empty list is distinct: written before the Party had any Character.
 	*/
-	audience: text("audience", { mode: "json" }).$type().notNull().default(sql`'[]'`),
+	audience: text("audience", { mode: "json" }).$type(),
+	/**
+	* The pending Call this entry's Audience waits on: while set, the Audience is null and no
+	* browser reads the entry. Settling the Call writes the Audience and clears this (ADR 0008).
+	*/
+	audienceCall: text("audience_call"),
 	createdAt: integer("created_at").notNull()
 });
 var ref = (name, target) => integer(name).notNull().references(target, { onDelete: "restrict" });
@@ -5153,10 +5161,12 @@ var call = sqliteTable("call", {
 	/** The Event (a Narration) that opened it. */
 	openedBy: integer("opened_by"),
 	/**
-	* The Characters who can see it: a list of Character ids written once and never recomputed
-	* (ADR 0008). The default is the Party's Characters when it was written.
+	* The Characters who can see it: a list of Character ids set once, when settled, and never
+	* recomputed (ADR 0008). An inline Call settles as it opens, to its Narration's Audience. Null
+	* while `state = 'pending'`: attaching settles it to the Narration's Audience, cancelling or
+	* dropping it to the Party at that moment.
 	*/
-	audience: text("audience", { mode: "json" }).$type().notNull().default(sql`'[]'`),
+	audience: text("audience", { mode: "json" }).$type(),
 	createdAt: integer("created_at").notNull(),
 	closedAt: integer("closed_at")
 });

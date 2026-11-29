@@ -1,11 +1,19 @@
 import { handleKind } from '#lib/world/entity-types.ts'
 import { believedName, UNKNOWN_NPC } from '../knowledge/player-names'
-import { and, asc, desc, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
 import type { HpState } from '#lib/play/hp-state.ts'
 import type { RollOutcome, Timeline, TimelineEntry } from '#lib/play/timeline.ts'
 import type { Queryable } from '../db/connect'
 import type { Stamp } from '../tools/contract'
 import { activityLine, campaign, character, event, session } from '../db/schema'
+import {
+  audienceFor,
+  audienceReader,
+  awaitedCall,
+  toTable,
+  type Addressing,
+  type SettlingAddressing
+} from './audience'
 import { openCallView } from './calls'
 import { currentMinute } from './scene'
 
@@ -19,41 +27,9 @@ export type NewEvent = {
   summary: string
   data?: Record<string, unknown> | null
   dmOnly?: boolean
-  /** Who can see it; defaults to the Party's Characters now (ADR 0008). */
-  audience?: string[]
+  /** What it belongs to, which decides who can see it; the table when left out (ADR 0008). */
+  addressing?: Addressing
 }
-
-/**
- * The default Audience: the Party now, every Character that has not departed, in the order they
- * joined (ADR 0008). A departed Character who Rejoins never hears what was said meanwhile.
- */
-export function partyAudience(db: Queryable): string[] {
-  return db
-    .select({ id: character.id })
-    .from(character)
-    .where(ne(character.status, 'departed'))
-    .orderBy(sql`rowid`)
-    .all()
-    .map((c) => c.id)
-}
-
-/** The ids of the Characters `browser` holds a Claim on: what it may see (ADR 0008). */
-export function claimedBy(db: Queryable, browser: string): string[] {
-  return db
-    .select({ id: character.id })
-    .from(character)
-    .where(eq(character.controllingPlayer, browser))
-    .all()
-    .map((c) => c.id)
-}
-
-/**
- * Whether an Audience reaches at least one of a browser's Claimed Characters. An empty Audience
- * was written before the Party had any Character, so it reaches every browser with a Claim; a
- * browser with none sees nothing.
- */
-export const reaches = (audience: readonly string[], claimed: ReadonlySet<string>) =>
-  claimed.size > 0 && (audience.length === 0 || audience.some((id) => claimed.has(id)))
 
 /**
  * The Campaign's current stamp: the open Session (null offline) and the Campaign clock's minute.
@@ -104,6 +80,7 @@ export function logEvent(
   entry: NewEvent,
   { stamp = currentStamp(db), at, id = nextEventId(db) }: { stamp?: Stamp; at: number; id?: number }
 ): number {
+  const addressing = entry.addressing ?? toTable
   db.insert(event)
     .values({
       id,
@@ -114,25 +91,30 @@ export function logEvent(
       summary: entry.summary,
       data: entry.data ?? null,
       dmOnly: entry.dmOnly ?? false,
-      audience: entry.audience ?? partyAudience(db),
+      audience: audienceFor(db, addressing),
+      audienceCall: awaitedCall(addressing),
       createdAt: at
     })
     .run()
   return id
 }
 
-/** Writes a Player-safe DM activity line after the Event `afterEvent` (the latest one by default). */
+/**
+ * Writes a Player-safe DM activity line after the Event `afterEvent` (the latest one by default),
+ * to the table unless `addressing` says otherwise.
+ */
 export function logActivity(
   db: Queryable,
   text: string,
-  { at, afterEvent = nextEventId(db) - 1 }: { at: number; afterEvent?: number }
+  { at, afterEvent = nextEventId(db) - 1 }: { at: number; afterEvent?: number },
+  addressing: SettlingAddressing = toTable
 ) {
   db.insert(activityLine)
     .values({
       text,
       afterEvent,
       sessionId: currentStamp(db).sessionId,
-      audience: partyAudience(db),
+      audience: audienceFor(db, addressing),
       createdAt: at
     })
     .run()
@@ -237,22 +219,6 @@ function entriesFor(e: typeof event.$inferSelect, shown: Shown, browser: string)
   return entry ? [entry] : []
 }
 
-type PartyMember = { id: string; name: string; createdAt: number }
-
-/**
- * The names of an Audience narrower than the Party it was written to, for the "🔒 to" tag;
- * undefined otherwise. The Party then is every Character created by `at`, the rule migration 0019
- * uses, so a Character who joins later doesn't narrow older entries.
- */
-function tagFor(
-  audience: readonly string[],
-  at: number,
-  party: readonly PartyMember[]
-): string[] | undefined {
-  if (party.every((c) => c.createdAt > at || audience.includes(c.id))) return undefined
-  return party.filter((c) => audience.includes(c.id)).map((c) => c.name)
-}
-
 /**
  * One logged Event as a timeline entry, or null for one the timeline does not show. A Declaration
  * or answer says only whether `browser` made it, never which browser did.
@@ -300,12 +266,7 @@ function entryFor(
  * entry is built here from Player-safe fields; nothing raw passes through.
  */
 export function timeline(db: Queryable, browser: string): Timeline {
-  const claimed = new Set(claimedBy(db, browser))
-  const party = db
-    .select({ id: character.id, name: character.name, createdAt: character.createdAt })
-    .from(character)
-    .orderBy(sql`rowid`)
-    .all()
+  const audience = audienceReader(db, browser)
   const lines = db.select().from(activityLine).orderBy(asc(activityLine.id)).all()
   // NPCs by the name the Characters know, never the World's (ADR 0007).
   const shown: Shown = (handle, name) =>
@@ -317,14 +278,14 @@ export function timeline(db: Queryable, browser: string): Timeline {
   const flushUntil = (eventId: number) => {
     while (next < lines.length && lines[next].afterEvent < eventId) {
       const line = lines[next++]
-      if (!reaches(line.audience, claimed)) continue
+      if (!audience.reaches(line.audience)) continue
       entries.push({ type: 'activity', id: `a${line.id}`, text: line.text })
     }
   }
   for (const e of db.select().from(event).orderBy(asc(event.id)).all()) {
     flushUntil(e.id)
-    if (!reaches(e.audience, claimed)) continue
-    const tag = tagFor(e.audience, e.createdAt, party)
+    if (!audience.reaches(e.audience)) continue
+    const tag = audience.tag(e.audience, e.createdAt)
     for (const entry of entriesFor(e, shown, browser))
       entries.push(tag ? { ...entry, audience: tag } : entry)
   }

@@ -97,13 +97,15 @@ describe('start_combat', () => {
     expect(started.creatures).toEqual(['creature:goblin-1', 'creature:goblin-2'])
     expect(started.rolled).toContain('Goblin 1 initiative: d20 10 + 2 = 12')
     expect(started.rolled).toContain('Goblin 2 initiative: d20 15 + 2 = 17')
+    // The creatures' dice wait on the pending Call, so nobody reads them until it is attached.
+    expect(timeline().entries.filter((e) => e.type === 'roll')).toEqual([])
+
+    const id = started.pending_call as string
+    ok('narrate', { text: 'Steel rings out. Roll for initiative!', call: id })
     expect(timeline().entries.filter((e) => e.type === 'roll')).toEqual([
       expect.objectContaining({ character: 'Goblin 1', what: 'Initiative', total: 12 }),
       expect.objectContaining({ character: 'Goblin 2', what: 'Initiative', total: 17 })
     ])
-
-    const id = started.pending_call as string
-    ok('narrate', { text: 'Steel rings out. Roll for initiative!', call: id })
     expect(timeline().call).toMatchObject({
       kind: 'initiative',
       parts: [

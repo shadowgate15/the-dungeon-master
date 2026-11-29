@@ -1,6 +1,6 @@
 # Timeline entries carry their audience
 
-Status: accepted (Map: Multiplayer, #373, revised by #379). Extends ADR 0007's rule that visibility is data from Beliefs to the Timeline itself.
+Status: accepted (Map: Multiplayer, #373, revised by #379 and #409). Extends ADR 0007's rule that visibility is data from Beliefs to the Timeline itself.
 
 ## Context
 
@@ -10,12 +10,13 @@ At a real table everyone hears everything, a split Party included, and the Playe
 
 ## Decision
 
-Every Timeline entry and every Session summary carries an **Audience**: a set of Characters, stored on the entry when it is written and never recomputed. A browser sees an entry when its Audience includes any Character the browser has Claimed. A Character's history comes with its Claim, and the Host's browser has no all-seeing view.
+Every Timeline entry and every Session summary carries an **Audience**: a set of Characters, set once, when the entry is settled, and never recomputed. Almost every entry settles as it is written; dice tied to a pending Call settle later (below). A browser sees an entry when its Audience includes any Character the browser has Claimed. A Character's history comes with its Claim, and the Host's browser has no all-seeing view.
 
 - **Default.** Code sets the Audience to the Party's Characters at the moment the entry is written. A split Party still reads one shared Timeline. A Character who joins the Party later is not added to earlier entries.
 - **Narration.** `narrate` takes an optional `to` (Character handles) that replaces the default outright: a **passed note**. An empty list is refused, as is anything that isn't a Party Character.
 - **Declarations** and **`⚙ DM` lines and turn errors** take the default.
 - **Calls** take the Audience of the Narration that raises them, or the default when a tool opens them. Their rolls, NPC dice-log rolls and answers inherit it. An Audience that leaves out a Character the Call asks is refused, so a secret Check is a passed note with a Call.
+- **Pending Calls.** NPC dice an action tool logs with a pending Call, and the pending Call itself, stay **unsettled** (a null Audience, distinct from the empty list) and reach no browser. They settle exactly once: to the attaching Narration's Audience, or to the Party at the moment the Call is cancelled or dropped at the end of a turn. A rules Call that waits across turns stays unsettled until a later turn attaches it.
 - **Recap and Session summary.** A Session has one Recap and at most one Session summary, both with the default Audience. The DM keeps the content of passed notes out of them (skill guidance, not code). That content survives as the Beliefs of the Characters it was passed to.
 - **Reveals stay independent.** Reading prose is not learning it. A Reveal's default Holders stay the Characters in the Scene, not the Party, so Tam does not believe what Kira found in the vault even though Tam's Player read it. `lint` may flag a Reveal to a Character outside that turn's Narration Audience, as a hint, never a refusal.
 - **Where it is enforced.** Only the read endpoints apply Audiences. The live push stays one content-free broadcast of invalidations to every browser and is never narrowed. A browser refetches through the filtered reads, and a Claim change is one more broadcast that makes every browser refetch.
