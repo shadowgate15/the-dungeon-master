@@ -140,3 +140,10 @@
     --color-info-bg: var(--blue-tint-dark);
   }
 }
+
+/* A modal dialog on a phone keeps the page behind it still; the dialog scrolls itself. */
+@media (max-width: 63.999rem) {
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+}
