@@ -542,6 +542,16 @@ var SvelteSet = globalThis.Set;
 var SvelteMap = globalThis.Map;
 globalThis.URL;
 globalThis.URLSearchParams;
+var MediaQuery = class {
+	current;
+	/**
+	* @param {string} query
+	* @param {boolean} [matches]
+	*/
+	constructor(query, matches = false) {
+		this.current = matches;
+	}
+};
 /**
 * Makes all of the top-level keys of an object into $state.raw fields whose initial values
 * are the same as in the original object. Does not mutate the original object. Provides an `update`
@@ -696,6 +706,6 @@ var sessionHistoryQueryKey = (campaign) => ["session-history", campaign];
 var sheetsQueryKey = (campaign) => ["sheets", campaign];
 /** The query holding the permission prompt a Campaign's session is waiting on. */
 var permissionQueryKey = (campaign) => ["permission", campaign];
-export { floorQueryKey as a, sceneQueryKey as c, sheetsQueryKey as d, timelineQueryKey as f, draftQueryKey as i, seedQueryKey as l, SvelteMap as m, claimsQueryKey as n, journalQueryKey as o, createQuery as p, conversationQueryKey as r, permissionQueryKey as s, SESSIONS_QUERY_KEY as t, sessionHistoryQueryKey as u };
+export { floorQueryKey as a, sceneQueryKey as c, sheetsQueryKey as d, timelineQueryKey as f, SvelteMap as h, draftQueryKey as i, seedQueryKey as l, MediaQuery as m, claimsQueryKey as n, journalQueryKey as o, createQuery as p, conversationQueryKey as r, permissionQueryKey as s, SESSIONS_QUERY_KEY as t, sessionHistoryQueryKey as u };
 
 //# sourceMappingURL=messages.js.map

@@ -2510,7 +2510,7 @@ function ThemeToggle($$renderer, $$props) {
 function AppHeader($$renderer, $$props) {
 	$$renderer.component(($$renderer) => {
 		let { lan, isHost, joinUrls, theme, redirectTo } = $$props;
-		$$renderer.push(`<header class="flex h-12 items-center justify-end gap-4 border-b border-border px-4">`);
+		$$renderer.push(`<header class="flex h-[calc(3rem+env(safe-area-inset-top))] items-center justify-end gap-4 border-b border-border pt-[env(safe-area-inset-top)] pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">`);
 		LanStatus($$renderer, {
 			lan,
 			isHost,

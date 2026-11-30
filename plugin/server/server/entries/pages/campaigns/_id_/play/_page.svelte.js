@@ -11,9 +11,10 @@ import { _ as knownBy, a as createFloorQuery, d as endSession, f as floorActions
 import { t as Alert } from "../../../../../chunks/Alert.js";
 import { t as Dialog } from "../../../../../chunks/Dialog.js";
 import { t as useQueryClient } from "../../../../../chunks/useQueryClient.js";
-import { n as claimsQueryKey, p as createQuery, s as permissionQueryKey } from "../../../../../chunks/messages.js";
+import { m as MediaQuery, n as claimsQueryKey, p as createQuery, s as permissionQueryKey } from "../../../../../chunks/messages.js";
 import "../../../../../chunks/follow.svelte.js";
 import { t as Link } from "../../../../../chunks/Link.js";
+import "../../../../../chunks/index-server.js";
 // src/lib/play/CallCard.svelte
 function CallCard($$renderer, $$props) {
 	$$renderer.component(($$renderer) => {
@@ -51,6 +52,7 @@ function CallCard($$renderer, $$props) {
 						let choice = each_array_1[$$index];
 						Button($$renderer, {
 							size: "sm",
+							class: "min-h-11 lg:min-h-0",
 							variant: "secondary",
 							disabled,
 							onclick: () => onanswer(part.id, choice),
@@ -65,7 +67,7 @@ function CallCard($$renderer, $$props) {
 					$$renderer.push("<!--[-1-->");
 					Button($$renderer, {
 						size: "sm",
-						class: "ml-auto",
+						class: "ml-auto min-h-11 lg:min-h-0",
 						"aria-label": `Roll ${stringify(part.next ?? part.label)} for ${stringify(part.character)}`,
 						disabled,
 						onclick: () => onroll(part.id),
@@ -86,6 +88,7 @@ function CallCard($$renderer, $$props) {
 					let n = each_array_2[$$index_1];
 					Button($$renderer, {
 						size: "sm",
+						class: "min-h-11 lg:min-h-0",
 						variant: "secondary",
 						"aria-label": n === 0 ? "Spend none" : `Spend ${n}`,
 						disabled,
@@ -104,6 +107,7 @@ function CallCard($$renderer, $$props) {
 					let choice = each_array_3[$$index_2];
 					Button($$renderer, {
 						size: "sm",
+						class: "min-h-11 lg:min-h-0",
 						variant: "secondary",
 						disabled,
 						onclick: () => onanswer(part.id, choice),
@@ -118,6 +122,7 @@ function CallCard($$renderer, $$props) {
 				$$renderer.push(`<!--[-1--><form class="flex flex-1 gap-2"><input aria-label="Your answer" class="flex-1 rounded-control border border-control-border bg-surface px-2 py-1"${attr("value", drafts[part.id])}/> `);
 				Button($$renderer, {
 					size: "sm",
+					class: "min-h-11 lg:min-h-0",
 					type: "submit",
 					disabled,
 					children: ($$renderer) => {
@@ -521,6 +526,14 @@ function CharacterSheet($$renderer, $$props) {
 		$$renderer.push(`<!--]--></aside>`);
 	});
 }
+// src/lib/play/ConsoleMenu.svelte
+function ConsoleMenu($$renderer, $$props) {
+	/** End Session is the Host's alone. */
+	let { journalHref, isHost, endDisabled, endLabel, onseat, onend } = $$props;
+	$$renderer.push(`<div class="relative"><button type="button" class="min-h-11 min-w-11 rounded-control border border-control-border bg-raised text-text" aria-label="More"${attr("aria-expanded", false)} aria-controls="console-menu">⋯</button> `);
+	$$renderer.push("<!--[-1-->");
+	$$renderer.push(`<!--]--></div>`);
+}
 // src/lib/play/FloorComposer.svelte
 function FloorComposer($$renderer, $$props) {
 	$$renderer.component(($$renderer) => {
@@ -686,6 +699,7 @@ function FloorComposer($$renderer, $$props) {
 				$$renderer.push(`<!--[1--><div class="flex items-center justify-end gap-2"><span class="mr-auto text-xs text-muted">Enter adds to the tray · Ctrl+Enter sends and closes · Shift+Enter for a new line</span> `);
 				Button($$renderer, {
 					size: "sm",
+					class: "min-h-11 lg:min-h-0",
 					variant: "secondary",
 					onclick: send,
 					disabled: blocked() || !draft.trim(),
@@ -697,6 +711,7 @@ function FloorComposer($$renderer, $$props) {
 				$$renderer.push(`<!----> `);
 				Button($$renderer, {
 					size: "sm",
+					class: "min-h-11 lg:min-h-0",
 					onclick: done,
 					disabled: disabled || awaiting,
 					children: ($$renderer) => {
@@ -1004,7 +1019,8 @@ function TakeASeat($$renderer, $$props) {
 			Dialog($$renderer, {
 				title: "Take a seat",
 				closeHref,
-				class: "max-w-lg",
+				"data-seat": true,
+				class: "max-w-lg max-lg:max-h-[calc(100dvh-2rem)] max-lg:flex-col max-lg:open:flex",
 				oncancel: (e) => !seated() && e.preventDefault(),
 				get open() {
 					return open;
@@ -1014,7 +1030,7 @@ function TakeASeat($$renderer, $$props) {
 					$$settled = false;
 				},
 				children: ($$renderer) => {
-					$$renderer.push(`<p class="text-text-muted mb-3 text-sm">Claim the Characters you play, then sit down.</p> <ul class="mb-4 flex flex-col gap-2" aria-label="Party">`);
+					$$renderer.push(`<p class="text-text-muted mb-3 text-sm">Claim the Characters you play, then sit down.</p> <ul class="mb-4 flex flex-col gap-2 max-lg:min-h-0 max-lg:overflow-y-auto" aria-label="Party">`);
 					const each_array = ensure_array_like(rows);
 					if (each_array.length !== 0) {
 						$$renderer.push("<!--[-->");
@@ -1335,6 +1351,29 @@ function _page($$renderer, $$props) {
 				ending = true;
 			});
 		}
+		const endDisabled = derived(() => !attached() || archived() || ending);
+		const endLabel = derived(() => ending ? "Ending the session…" : "End Session");
+		const journalHref = derived(() => resolve("/campaigns/[id]/journal", { id: data.campaign.id }));
+		const panes = [
+			["story", "Story"],
+			["character", "Character"],
+			["scene", "Scene"]
+		];
+		let pane = "story";
+		new MediaQuery("min-width: 64rem", false);
+		const tabbed = derived(() => true);
+		const unread = derived(() => false);
+		const callWaiting = derived(() => false);
+		const storyMarker = derived(() => callWaiting() ? "call" : unread() ? "unread" : null);
+		const tabLabel = (id, label) => id !== "story" || !storyMarker() ? label : `${label}, ${storyMarker() === "call" ? "Call waiting" : "new entries"}`;
+		const paneAttrs = (id) => ({
+			id: `pane-${id}`,
+			...tabbed() ? {
+				role: "tabpanel",
+				"aria-labelledby": `pane-tab-${id}`
+			} : {},
+			class: [pane === id ? "flex" : "hidden", "min-h-0 flex-1 flex-col lg:contents"]
+		});
 		let problem = null;
 		async function attempt(change) {
 			problem = null;
@@ -1353,7 +1392,7 @@ function _page($$renderer, $$props) {
 					$$renderer.push(`<title>${escape_html(data.campaign.name)} · Play</title>`);
 				});
 			});
-			$$renderer.push(`<div class="flex h-[calc(100dvh-3rem)] flex-col gap-2 overflow-hidden p-3"><header class="flex shrink-0 items-center gap-3">`);
+			$$renderer.push(`<div class="flex h-[calc(100dvh-3rem-env(safe-area-inset-top))] flex-col gap-2 overflow-hidden pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]"><header class="flex shrink-0 items-center gap-3">`);
 			Link($$renderer, {
 				href: resolve("/campaigns/[id]", { id: data.campaign.id }),
 				class: "text-sm",
@@ -1367,10 +1406,10 @@ function _page($$renderer, $$props) {
 				size: "sm",
 				attached: attached()
 			});
-			$$renderer.push(`<!----> `);
+			$$renderer.push(`<!----> <div class="ml-auto hidden items-center gap-3 lg:flex">`);
 			Link($$renderer, {
-				href: resolve("/campaigns/[id]/journal", { id: data.campaign.id }),
-				class: "ml-auto text-sm",
+				href: journalHref(),
+				class: "text-sm",
 				children: ($$renderer) => {
 					$$renderer.push(`<!---->Journal and Session history`);
 				},
@@ -1392,15 +1431,34 @@ function _page($$renderer, $$props) {
 				Button($$renderer, {
 					size: "sm",
 					variant: "secondary",
-					disabled: !attached() || archived() || ending,
+					disabled: endDisabled(),
 					onclick: end,
 					children: ($$renderer) => {
-						$$renderer.push(`<!---->${escape_html(ending ? "Ending the session…" : "End Session")}`);
+						$$renderer.push(`<!---->${escape_html(endLabel())}`);
 					},
 					$$slots: { default: true }
 				});
 			} else $$renderer.push("<!--[-1-->");
-			$$renderer.push(`<!--]--></header> <main${attr_class(clsx(["grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_minmax(0,1fr)_15rem]", !seated() && "pointer-events-none opacity-40"]))} aria-label="Play console"${attr("inert", !seated(), true)}>`);
+			$$renderer.push(`<!--]--></div> <div class="ml-auto lg:hidden">`);
+			ConsoleMenu($$renderer, {
+				journalHref: journalHref(),
+				isHost: data.isHost,
+				endDisabled: endDisabled(),
+				endLabel: endLabel(),
+				onseat: () => seatOpen = true,
+				onend: end
+			});
+			$$renderer.push(`<!----></div></header> <div role="tablist" aria-label="Console panes" class="grid shrink-0 grid-cols-3 gap-1 rounded-panel bg-raised p-1 lg:hidden"><!--[-->`);
+			const each_array = ensure_array_like(panes);
+			for (let $$index = 0, $$length = each_array.length; $$index < $$length; $$index++) {
+				let [id, label] = each_array[$$index];
+				$$renderer.push(`<button role="tab"${attr("id", `pane-tab-${stringify(id)}`)} type="button"${attr("aria-selected", pane === id)}${attr("aria-label", tabLabel(id, label))}${attr("aria-controls", `pane-${stringify(id)}`)}${attr_class(clsx(["min-h-11 rounded-panel text-sm font-medium", pane === id ? "bg-surface text-primary shadow-sm" : "text-muted"]))}>${escape_html(label)}`);
+				if (id === "story" && storyMarker() === "call") $$renderer.push(`<!--[0--><span aria-hidden="true" class="ml-1 rounded-full bg-primary px-1.5 py-0.5 text-xs text-white">Call waiting</span>`);
+				else if (id === "story" && storyMarker() === "unread") $$renderer.push(`<!--[1--><span aria-hidden="true" class="ml-1 inline-block size-2 rounded-full bg-primary"></span>`);
+				else $$renderer.push("<!--[-1-->");
+				$$renderer.push(`<!--]--></button>`);
+			}
+			$$renderer.push(`<!--]--></div> <main${attr_class(clsx(["flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)_15rem]", !seated() && "pointer-events-none opacity-40"]))} aria-label="Play console"${attr("inert", !seated(), true)}><div${attributes({ ...paneAttrs("character") })}>`);
 			CharacterSheet($$renderer, {
 				sheets: sheets(),
 				acting: viewed ?? acting()?.id ?? null,
@@ -1408,13 +1466,13 @@ function _page($$renderer, $$props) {
 				onlevelup: archived() ? void 0 : (id, picks) => attempt(() => levelUp(data.campaign.id, id, picks)),
 				onsavedetails: archived() ? void 0 : (id, details) => saveDetails(data.campaign.id, id, details)
 			});
-			$$renderer.push(`<!----> <section aria-label="Story" class="flex min-h-0 flex-col gap-2">`);
+			$$renderer.push(`<!----></div> <div${attributes({ ...paneAttrs("story") })}><section aria-label="Story" class="flex min-h-0 flex-1 flex-col gap-2">`);
 			Timeline($$renderer, {
 				entries: seated() ? timeline.data.entries : [],
 				awaitingSince: timeline.data.awaitingSince,
 				away: !attached()
 			});
-			$$renderer.push(`<!----> `);
+			$$renderer.push(`<!----> <div class="flex max-h-[50%] shrink-0 flex-col gap-2 overflow-y-auto lg:contents">`);
 			if (seated() && timeline.data.call && !archived()) {
 				$$renderer.push("<!--[0-->");
 				const open = timeline.data.call;
@@ -1487,7 +1545,7 @@ function _page($$renderer, $$props) {
 				});
 				$$renderer.push(`<!---->`);
 			}
-			$$renderer.push(`<!--]--></section> `);
+			$$renderer.push(`<!--]--></div></section></div> <div${attributes({ ...paneAttrs("scene") })}>`);
 			if (viewer()) {
 				$$renderer.push("<!--[0-->");
 				Rail($$renderer, {
@@ -1496,7 +1554,7 @@ function _page($$renderer, $$props) {
 					viewer: viewer()
 				});
 			} else $$renderer.push("<!--[-1-->");
-			$$renderer.push(`<!--]--></main> `);
+			$$renderer.push(`<!--]--></div></main> `);
 			TakeASeat($$renderer, {
 				rows: claims.data,
 				createHref: resolve("/campaigns/[id]/party", { id: data.campaign.id }),

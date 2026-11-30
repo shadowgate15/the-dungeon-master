@@ -584,7 +584,7 @@
       "node_modules/.pnpm/@tanstack+svelte-query-devtools@6.3.7_@tanstack+svelte-query@6.3.7_svelte@5.57.3_@types_8ea849ea8105e537a5386474a23c1746/node_modules/@tanstack/svelte-query-devtools/dist/index.js"
     ],
     "css": [
-      "_app/immutable/assets/_layout.BFLD2ShI.css"
+      "_app/immutable/assets/_layout.DZaa1Q6P.css"
     ],
     "assets": [
       "_app/immutable/assets/metamorphous-latin-ext-400-normal.D08n4oeX.woff2",
@@ -1137,7 +1137,8 @@
       "_useQueryClient.js",
       "_messages.js",
       "_follow.svelte.js",
-      "_Link.js"
+      "_Link.js",
+      "_index-server.js"
     ]
   },
   "src/routes/credits/+page.server.ts": {
