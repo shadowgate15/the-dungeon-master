@@ -1,6 +1,6 @@
 {
   "name": "the-dungeon-master",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "An AI Dungeon Master for Dungeons & Dragons. Claude runs the game, so players can just play.",
   "author": { "name": "shadowgate15" },
   "repository": "https://github.com/shadowgate15/the-dungeon-master",
