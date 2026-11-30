@@ -42,11 +42,13 @@
   bind:open
   title="Take a seat"
   {closeHref}
-  class="max-w-lg"
+  data-seat
+  class="max-w-lg max-lg:max-h-[calc(100dvh-2rem)] max-lg:flex-col max-lg:open:flex"
   oncancel={(e) => !seated && e.preventDefault()}
 >
   <p class="text-text-muted mb-3 text-sm">Claim the Characters you play, then sit down.</p>
-  <ul class="mb-4 flex flex-col gap-2" aria-label="Party">
+  <!-- Below lg the dialog is a column and the rows scroll, so Sit down stays in view. -->
+  <ul class="mb-4 flex flex-col gap-2 max-lg:min-h-0 max-lg:overflow-y-auto" aria-label="Party">
     {#each rows as row (row.id)}
       <li class="flex items-center justify-between gap-3 rounded-panel border border-border p-2">
         <span>{row.name}</span>

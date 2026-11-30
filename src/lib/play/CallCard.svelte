@@ -58,6 +58,7 @@
             {#each part.offer as choice (choice)}
               <Button
                 size="sm"
+                class="min-h-11 lg:min-h-0"
                 variant="secondary"
                 {disabled}
                 onclick={() => onanswer(part.id, choice)}>{choice}</Button
@@ -67,7 +68,7 @@
         {:else}
           <Button
             size="sm"
-            class="ml-auto"
+            class="ml-auto min-h-11 lg:min-h-0"
             aria-label="Roll {part.next ?? part.label} for {part.character}"
             {disabled}
             onclick={() => onroll(part.id)}>🎲 Roll{part.next ? ` ${part.next}` : ''}</Button
@@ -83,6 +84,7 @@
           {#each Array.from({ length: available + 1 }, (_, n) => n) as n (n)}
             <Button
               size="sm"
+              class="min-h-11 lg:min-h-0"
               variant="secondary"
               aria-label={n === 0 ? 'Spend none' : `Spend ${n}`}
               {disabled}
@@ -92,8 +94,12 @@
         </span>
       {:else if call.choices.length}
         {#each call.choices as choice (choice)}
-          <Button size="sm" variant="secondary" {disabled} onclick={() => onanswer(part.id, choice)}
-            >{choice}</Button
+          <Button
+            size="sm"
+            class="min-h-11 lg:min-h-0"
+            variant="secondary"
+            {disabled}
+            onclick={() => onanswer(part.id, choice)}>{choice}</Button
           >
         {/each}
       {:else}
@@ -110,7 +116,7 @@
             class="flex-1 rounded-control border border-control-border bg-surface px-2 py-1"
             bind:value={drafts[part.id]}
           />
-          <Button size="sm" type="submit" {disabled}>Answer</Button>
+          <Button size="sm" class="min-h-11 lg:min-h-0" type="submit" {disabled}>Answer</Button>
         </form>
       {/if}
     </div>

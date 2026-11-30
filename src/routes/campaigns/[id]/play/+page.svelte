@@ -4,6 +4,7 @@
   import { createSessionsQuery } from '#lib/live/client.ts'
   import CallCard from '#lib/play/CallCard.svelte'
   import CharacterSheet from '#lib/play/CharacterSheet.svelte'
+  import ConsoleMenu from '#lib/play/ConsoleMenu.svelte'
   import FloorComposer from '#lib/play/FloorComposer.svelte'
   import TableStrip from '#lib/play/TableStrip.svelte'
   import Rail from '#lib/play/Rail.svelte'
@@ -29,6 +30,8 @@
   import Alert from '#lib/ui/Alert.svelte'
   import Button from '#lib/ui/Button.svelte'
   import Link from '#lib/ui/Link.svelte'
+  import { onMount } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
 
   let { data } = $props()
 
@@ -130,6 +133,48 @@
       ending = true
     })
   }
+  // The header and the phone's ⋯ menu share these, so the two never drift apart.
+  const endDisabled = $derived(!attached || archived || ending)
+  const endLabel = $derived(ending ? 'Ending the session…' : 'End Session')
+  const journalHref = $derived(resolve('/campaigns/[id]/journal', { id: data.campaign.id }))
+
+  // Below lg one pane shows at a time; always opens on Story, never saved.
+  const panes = [
+    ['story', 'Story'],
+    ['character', 'Character'],
+    ['scene', 'Scene']
+  ] as const
+  type Pane = (typeof panes)[number][0]
+  let pane = $state<Pane>('story')
+  // The panes are tabs only below lg; at lg and up the console is one grid, with no tab roles.
+  // Hydration keeps the server's attributes, so the width only counts once the page is mounted.
+  const wide = new MediaQuery('min-width: 64rem', false)
+  let mounted = $state(false)
+  onMount(() => (mounted = true))
+  const tabbed = $derived(!mounted || !wide.current)
+  // Story-tab markers while another pane is selected: new Timeline entries since Story was last
+  // shown, and an open Call this browser answers. Neither ever changes the selected pane.
+  let seenEntries = $state(0)
+  $effect(() => {
+    if (pane === 'story') seenEntries = timeline.data.entries.length
+  })
+  const unread = $derived(pane !== 'story' && timeline.data.entries.length > seenEntries)
+  const callWaiting = $derived(
+    pane !== 'story' &&
+      seated &&
+      !archived &&
+      !!timeline.data.call?.parts.some((p) => p.own && !p.answered)
+  )
+  const storyMarker = $derived(callWaiting ? 'call' : unread ? 'unread' : null)
+  const tabLabel = (id: Pane, label: string) =>
+    id !== 'story' || !storyMarker
+      ? label
+      : `${label}, ${storyMarker === 'call' ? 'Call waiting' : 'new entries'}`
+  const paneAttrs = (id: Pane) => ({
+    id: `pane-${id}`,
+    ...(tabbed ? { role: 'tabpanel', 'aria-labelledby': `pane-tab-${id}` } : {}),
+    class: [pane === id ? 'flex' : 'hidden', 'min-h-0 flex-1 flex-col lg:contents']
+  })
 
   let problem = $state<string | null>(null)
   async function attempt(change: () => Promise<unknown>) {
@@ -145,102 +190,152 @@
 
 <svelte:head><title>{data.campaign.name} · Play</title></svelte:head>
 
-<div class="flex h-[calc(100dvh-3rem)] flex-col gap-2 overflow-hidden p-3">
+<div
+  class="flex h-[calc(100dvh-3rem-env(safe-area-inset-top))] flex-col gap-2 overflow-hidden pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))]"
+>
   <header class="flex shrink-0 items-center gap-3">
     <Link href={resolve('/campaigns/[id]', { id: data.campaign.id })} class="text-sm"
       >{data.campaign.name}</Link
     >
     <DmBadge size="sm" {attached} />
-    <Link
-      href={resolve('/campaigns/[id]/journal', { id: data.campaign.id })}
-      class="ml-auto text-sm">Journal and Session history</Link
-    >
-    <Button size="sm" variant="secondary" onclick={() => (seatOpen = true)}>Your Characters</Button>
-    {#if data.isHost}
-      <Button size="sm" variant="secondary" disabled={!attached || archived || ending} onclick={end}
-        >{ending ? 'Ending the session…' : 'End Session'}</Button
+    <div class="ml-auto hidden items-center gap-3 lg:flex">
+      <Link href={journalHref} class="text-sm">Journal and Session history</Link>
+      <Button size="sm" variant="secondary" onclick={() => (seatOpen = true)}
+        >Your Characters</Button
       >
-    {/if}
+      {#if data.isHost}
+        <Button size="sm" variant="secondary" disabled={endDisabled} onclick={end}
+          >{endLabel}</Button
+        >
+      {/if}
+    </div>
+    <div class="ml-auto lg:hidden">
+      <ConsoleMenu
+        {journalHref}
+        isHost={data.isHost}
+        {endDisabled}
+        {endLabel}
+        onseat={() => (seatOpen = true)}
+        onend={end}
+      />
+    </div>
   </header>
+
+  <div
+    role="tablist"
+    aria-label="Console panes"
+    class="grid shrink-0 grid-cols-3 gap-1 rounded-panel bg-raised p-1 lg:hidden"
+  >
+    {#each panes as [id, label] (id)}
+      <button
+        role="tab"
+        id="pane-tab-{id}"
+        type="button"
+        aria-selected={pane === id}
+        aria-label={tabLabel(id, label)}
+        aria-controls="pane-{id}"
+        class={[
+          'min-h-11 rounded-panel text-sm font-medium',
+          pane === id ? 'bg-surface text-primary shadow-sm' : 'text-muted'
+        ]}
+        onclick={() => (pane = id)}
+        >{label}{#if id === 'story' && storyMarker === 'call'}<span
+            aria-hidden="true"
+            class="ml-1 rounded-full bg-primary px-1.5 py-0.5 text-xs text-white">Call waiting</span
+          >{:else if id === 'story' && storyMarker === 'unread'}<span
+            aria-hidden="true"
+            class="ml-1 inline-block size-2 rounded-full bg-primary"
+          ></span>{/if}</button
+      >
+    {/each}
+  </div>
 
   <main
     class={[
-      'grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[20rem_minmax(0,1fr)_15rem]',
+      'flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)_15rem]',
       !seated && 'pointer-events-none opacity-40'
     ]}
     aria-label="Play console"
     inert={!seated}
   >
-    <CharacterSheet
-      {sheets}
-      acting={viewed ?? acting?.id ?? null}
-      onselect={view}
-      onlevelup={archived
-        ? undefined
-        : (id, picks) => attempt(() => levelUp(data.campaign.id, id, picks))}
-      onsavedetails={archived
-        ? undefined
-        : (id, details) => saveDetails(data.campaign.id, id, details)}
-    />
-
-    <section aria-label="Story" class="flex min-h-0 flex-col gap-2">
-      <Timeline
-        entries={seated ? timeline.data.entries : []}
-        awaitingSince={timeline.data.awaitingSince}
-        away={!attached}
+    <div {...paneAttrs('character')}>
+      <CharacterSheet
+        {sheets}
+        acting={viewed ?? acting?.id ?? null}
+        onselect={view}
+        onlevelup={archived
+          ? undefined
+          : (id, picks) => attempt(() => levelUp(data.campaign.id, id, picks))}
+        onsavedetails={archived
+          ? undefined
+          : (id, details) => saveDetails(data.campaign.id, id, details)}
       />
-      {#if seated && timeline.data.call && !archived}
-        {@const open = timeline.data.call}
-        <CallCard
-          call={open}
-          disabled={rolling || !attached}
-          onroll={(part) => answerCall(() => calls.roll(open.id, part))}
-          onanswer={(part, answer) => answerCall(() => calls.answer(open.id, part, answer))}
-        />
-      {/if}
-      {#if problem}<Alert variant="danger">{problem}</Alert>{/if}
-      {#if data.isHost && permission.data}
-        {@const request = permission.data}
-        <PermissionCard
-          {request}
-          onanswer={(behavior) => answers.answer(request.requestId, behavior)}
-        />
-      {/if}
-      {#if archived}
-        <Alert variant="warning">This Campaign is archived. Restore it to play.</Alert>
-      {:else}
-        {#if seated}
-          <TableStrip
-            browsers={floor.data.browsers}
-            unclaimed={floor.data.unclaimed}
-            isHost={data.isHost}
-            onundone={() => attempt(() => actions.undone())}
-            onrelease={(id) => attempt(() => seats.release(id))}
-          />
-        {/if}
-        <FloorComposer
-          acting={acting?.name ?? null}
-          turn={turn?.name ?? null}
-          declarations={seated ? floor.data.declarations : []}
-          awaiting={timeline.data.awaitingSince !== null}
-          onsend={(text) => acting && attempt(() => actions.send(acting.id, text))}
-          ondone={done}
-          onedit={(id, text) => attempt(() => actions.edit(id, text))}
-          onwithdraw={(id) => attempt(() => actions.withdraw(id))}
-          {elsewhere}
-          {waiting}
-          oncut={(id) => attempt(() => actions.cut(id))}
-          returned={seated ? floor.data.returned : []}
-          onreturned={(ids) => attempt(() => actions.clearReturned(ids))}
-          away={attached ? null : { folder: data.campaign.path }}
-          isHost={data.isHost}
-        />
-      {/if}
-    </section>
+    </div>
 
-    {#if viewer}
-      <Rail scene={scene.data} journal={journal.data} {viewer} />
-    {/if}
+    <div {...paneAttrs('story')}>
+      <section aria-label="Story" class="flex min-h-0 flex-1 flex-col gap-2">
+        <Timeline
+          entries={seated ? timeline.data.entries : []}
+          awaitingSince={timeline.data.awaitingSince}
+          away={!attached}
+        />
+        <div class="flex max-h-[50%] shrink-0 flex-col gap-2 overflow-y-auto lg:contents">
+          {#if seated && timeline.data.call && !archived}
+            {@const open = timeline.data.call}
+            <CallCard
+              call={open}
+              disabled={rolling || !attached}
+              onroll={(part) => answerCall(() => calls.roll(open.id, part))}
+              onanswer={(part, answer) => answerCall(() => calls.answer(open.id, part, answer))}
+            />
+          {/if}
+          {#if problem}<Alert variant="danger">{problem}</Alert>{/if}
+          {#if data.isHost && permission.data}
+            {@const request = permission.data}
+            <PermissionCard
+              {request}
+              onanswer={(behavior) => answers.answer(request.requestId, behavior)}
+            />
+          {/if}
+          {#if archived}
+            <Alert variant="warning">This Campaign is archived. Restore it to play.</Alert>
+          {:else}
+            {#if seated}
+              <TableStrip
+                browsers={floor.data.browsers}
+                unclaimed={floor.data.unclaimed}
+                isHost={data.isHost}
+                onundone={() => attempt(() => actions.undone())}
+                onrelease={(id) => attempt(() => seats.release(id))}
+              />
+            {/if}
+            <FloorComposer
+              acting={acting?.name ?? null}
+              turn={turn?.name ?? null}
+              declarations={seated ? floor.data.declarations : []}
+              awaiting={timeline.data.awaitingSince !== null}
+              onsend={(text) => acting && attempt(() => actions.send(acting.id, text))}
+              ondone={done}
+              onedit={(id, text) => attempt(() => actions.edit(id, text))}
+              onwithdraw={(id) => attempt(() => actions.withdraw(id))}
+              {elsewhere}
+              {waiting}
+              oncut={(id) => attempt(() => actions.cut(id))}
+              returned={seated ? floor.data.returned : []}
+              onreturned={(ids) => attempt(() => actions.clearReturned(ids))}
+              away={attached ? null : { folder: data.campaign.path }}
+              isHost={data.isHost}
+            />
+          {/if}
+        </div>
+      </section>
+    </div>
+
+    <div {...paneAttrs('scene')}>
+      {#if viewer}
+        <Rail scene={scene.data} journal={journal.data} {viewer} />
+      {/if}
+    </div>
   </main>
 
   <TakeASeat
