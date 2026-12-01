@@ -2,6 +2,15 @@
   import Alert from '#lib/ui/Alert.svelte'
   import { follow } from '#lib/ui/follow.svelte.ts'
   import { EXPECTED_TURN_SECONDS, type TimelineEntry } from './timeline'
+  // PROTOTYPE (issue 426): Read aloud variants, switched with ?variant=A|B|C.
+  import { page } from '$app/state'
+  import PrototypeSwitcher from '#lib/ui/PrototypeSwitcher.svelte'
+  import NarrationA from './prototype-read-aloud/NarrationA.svelte'
+  import NarrationB from './prototype-read-aloud/NarrationB.svelte'
+  import NarrationC from './prototype-read-aloud/NarrationC.svelte'
+  import DockC from './prototype-read-aloud/DockC.svelte'
+  import { reader } from './prototype-read-aloud/reader.svelte'
+  const variant = $derived(page.url.searchParams.get('variant') ?? 'A')
 
   /**
    * The console's centre: the Show filters above one timeline, DM on the left and the Player on
@@ -68,15 +77,9 @@
 >
   {#each shown as entry (entry.id)}
     {#if entry.type === 'narration'}
-      <li class="max-w-[85%] self-start rounded-panel bg-raised px-3 py-2 text-sm">
-        {@render lock(entry)}
-        {#if entry.recap}<span class="block text-xs font-semibold text-muted uppercase"
-            >Previously</span
-          >{/if}
-        {#if entry.voice}<span class="block text-xs font-semibold text-primary">{entry.voice}</span
-          >{/if}
-        <span class="whitespace-pre-wrap">{entry.text}</span>
-      </li>
+      {#if variant === 'B'}<NarrationB {entry} />
+      {:else if variant === 'C'}<NarrationC {entry} />
+      {:else}<NarrationA {entry} />{/if}
     {:else if entry.type === 'declaration'}
       <li
         class="max-w-[85%] self-end rounded-panel border border-border bg-surface px-3 py-2 text-sm"
@@ -127,6 +130,15 @@
     {/if}
   {/each}
 </ol>
+{#if variant === 'C'}<DockC />{/if}
+<PrototypeSwitcher
+  variants={[
+    ['A', 'Corner icon'],
+    ['B', 'Footer + follow along'],
+    ['C', 'Gutter + dock']
+  ]}
+  status="read aloud: {reader.phase}{reader.id ? ` · ${reader.id.slice(0, 8)}` : ''}"
+/>
 {#if awaitingSince !== null && away}
   <Alert variant="warning"
     >The DM left mid-turn. What was done stays done; the next Session answers this turn after the
